@@ -12,14 +12,17 @@ namespace Sonus;
 /// Developer aids, run instead of the tray app. None of them saves settings.
 ///   --render-icons <dir>                          tray icon states as PNGs
 ///   --render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N] [--scroll-end]
-///                   [--settings-page apps|push|exclude|theme] [--push-key vk] [--exclude key,key]
+///                   [--settings-page apps|fade|exclude|theme] [--fade-key vk] [--exclude key,key]
 ///                   [--theme id] [--accent #hex] [--windows-theme light|dark]   (also for --render-icons)
-///                                                 the flyout with live data, drawn off-screen
+///                   [--switch-theme id] [--demo] [--scale n] [--transparent]
+///                                                 the flyout with live data (--demo: made-up device and apps, default
+///                                                 settings), drawn off-screen
+///   --render-docs <dir>                           the README pictures (--demo, twice the size, transparent)
 ///   --render-traymenu <png>                       the right-click menu
 ///   --dump <file> [seconds]                       devices, apps, volumes and peak levels as text
 ///   --meter-test <key> <file>                     is an app's peak meter before or after its volume?
 ///                                                 (sets the app to 100 % and 25 % for a moment, then restores)
-///   --duck-test <key> <file>                      push to talk on one app only, with the key simulated: its volume
+///   --duck-test <key> <file>                      Fade on one app only, with the key simulated: its volume
 ///                                                 over time (down, up, down again halfway up, then excluded:
 ///                                                 stays, taken in and out while held), then restored
 public static class DevAids
@@ -35,6 +38,7 @@ public static class DevAids
         if (Arg("--render-icons") is { } iconDir) { ApplyPreviewTheme(PreviewSettings(args), args); TrayIconRenderer.RenderPreviews(iconDir); return true; }
         if (Arg("--render-flyout") is { } flyoutPng) { RenderFlyout(app, flyoutPng, Arg("--render-flyout", 2) ?? "mixer", args); return true; }
         if (Arg("--render-traymenu") is { } menuPng) { RenderMenu(menuPng); return true; }
+        if (Arg("--render-docs") is { } docsDir) { RenderDocs(app, docsDir); return true; }
         if (Arg("--dump") is { } dumpFile) { Dump(dumpFile, double.TryParse(Arg("--dump", 2), out double s) ? s : 3); return true; }
         if (Arg("--sessions") is { } sessionsFile) { Sessions(sessionsFile, double.TryParse(Arg("--sessions", 2), out double ss) ? ss : 4); return true; }
         if (Arg("--meter-test") is { } key && Arg("--meter-test", 2) is { } testFile) { MeterTest(key, testFile); return true; }
@@ -48,7 +52,8 @@ public static class DevAids
     {
         if (Arg(args, "--windows-theme") is { } mode)
         {
-            var (light2, dark1) = Ui.WindowsTheme.Accent();
+            // --demo: Windows' default blue, not this PC's accent
+            var (light2, dark1) = args.Contains("--demo") ? (Ui.Themes.Hex("#4CC2FF"), Ui.Themes.Hex("#0067C0")) : Ui.WindowsTheme.Accent();
             Ui.ThemeManager.Apply(Ui.Themes.Windows(mode == "light", light2, dark1));
         }
         else Ui.ThemeManager.Apply(s);
@@ -63,18 +68,20 @@ public static class DevAids
 
     static AppSettings PreviewSettings(string[] args)
     {
-        var s = AppSettings.Load();
+        bool demo = args.Contains("--demo");
+        var s = demo ? new AppSettings() : AppSettings.Load();
+        string Name(string key) => demo ? AudioMixer.DemoApps.FirstOrDefault(a => a.Key == key).Name ?? key : key;
         if (Arg(args, "--theme") is { } theme) s = s with { ThemeId = theme, ThemeAccent = null, ThemeWindows = false };
         if (Arg(args, "--accent") is { } accent) s = s with { ThemeAccent = accent };
         if (Arg(args, "--windows-theme") is not null) s = s with { ThemeWindows = true };
-        if (int.TryParse(Arg(args, "--push-key"), out int vk)) s = s with { DuckEnabled = true, DuckKey = vk };
+        if (int.TryParse(Arg(args, "--fade-key"), out int vk)) s = s with { DuckEnabled = true, DuckKey = vk };
         if (Arg(args, "--exclude") is { } exclude)
             foreach (var key in exclude.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                s = s with { DuckExclude = AppRef.Toggle(s.DuckExclude, key, key, true) };
+                s = s with { DuckExclude = AppRef.Toggle(s.DuckExclude, key, Name(key), true) };
         int i = Array.IndexOf(args, "--hide");
         if (i >= 0 && i + 1 < args.Length)
             foreach (var key in args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries))
-                s = s.WithHidden(key, key, true);
+                s = s.WithHidden(key, Name(key), true);
         return s;
     }
 
@@ -83,6 +90,8 @@ public static class DevAids
         var settings = new SettingsStore(PreviewSettings(args));
         ApplyPreviewTheme(settings.Current, args);
         using var mixer = new AudioMixer { PreferredDeviceId = settings.Current.DeviceId };
+        Autostart.Demo = args.Contains("--demo");
+        if (Autostart.Demo) mixer.UseDemo();
         if (int.TryParse(Arg(args, "--sample-apps"), out int extra)) mixer.AddPreviewApps(extra);
         var f = new Ui.Flyout(mixer, settings) { IsPreview = true, ShowActivated = false };
         f.ShowFlyout(settingsTab: page == "settings");
@@ -94,8 +103,29 @@ public static class DevAids
         if (Arg(args, "--settings-page") is { } settingsPage) f.PreviewSettingsPage(settingsPage);
         if (args.Contains("--scroll-end")) f.PreviewScrollEnd();
         Pump(f.Dispatcher, 300);
-        Save((FrameworkElement)f.Content, png, 28);
+        Save((FrameworkElement)f.Content, png, 28, double.TryParse(Arg(args, "--scale"), out double scale) ? scale : 1,
+            args.Contains("--transparent"));
         f.Close();
+        Autostart.Demo = false;
+    }
+
+    /// The README pictures (docs\): made-up device and apps (--demo), so nothing of this PC shows.
+    static void RenderDocs(Application app, string dir)
+    {
+        (string File, string Page, string[] Args)[] shots =
+        [
+            ("mixer.png", "mixer", []),
+            ("settings.png", "settings", ["--fade-key", "124"]),
+            ("apps.png", "settings", ["--settings-page", "apps", "--hide", "steam"]),
+            ("fade.png", "settings", ["--settings-page", "fade", "--fade-key", "124", "--exclude", "discord"]),
+            ("exclude.png", "settings", ["--settings-page", "exclude", "--fade-key", "124", "--exclude", "discord"]),
+            ("themes.png", "settings", ["--settings-page", "theme"]),
+            ("mixer-midnight.png", "mixer", ["--theme", "midnight"]),
+            ("mixer-paper.png", "mixer", ["--theme", "paper"]),
+            ("mixer-windows-light.png", "mixer", ["--windows-theme", "light"]),
+        ];
+        foreach (var (file, page, extra) in shots)
+            RenderFlyout(app, Path.Combine(dir, file), page, ["--demo", "--sample", "--scale", "2", "--transparent", .. extra]);
     }
 
     static void RenderMenu(string png)
@@ -118,13 +148,16 @@ public static class DevAids
         d.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
     }
 
-    static void Save(FrameworkElement root, string png, int margin)
+    static void Save(FrameworkElement root, string png, int margin, double scale = 1, bool transparent = false)
     {
         int w = (int)root.ActualWidth + margin, h = (int)root.ActualHeight + margin;
-        var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-        var bg = new DrawingVisual();
-        using (var dc = bg.RenderOpen()) dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1C, 0x1B, 0x19)), null, new Rect(0, 0, w, h));
-        bmp.Render(bg);
+        var bmp = new RenderTargetBitmap((int)Math.Ceiling(w * scale), (int)Math.Ceiling(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        if (!transparent)
+        {
+            var bg = new DrawingVisual();
+            using (var dc = bg.RenderOpen()) dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1C, 0x1B, 0x19)), null, new Rect(0, 0, w, h));
+            bmp.Render(bg);
+        }
         bmp.Render(root);
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(bmp));

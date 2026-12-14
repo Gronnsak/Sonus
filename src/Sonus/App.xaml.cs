@@ -49,6 +49,13 @@ public partial class App : Application
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
 
         var settings = new SettingsStore(AppSettings.Load());
+        if (!settings.Current.AutostartInitialized && !Autostart.IsDevelopmentBuild)
+        {
+            // Start with Windows is on by default: turned on once, at the first start of an installed copy
+            try { Autostart.Set(true); Log.Write("start with Windows: on (first start)"); }
+            catch (Exception ex) { Log.Write($"autostart: {ex.Message}"); }
+            settings.Update(x => x with { AutostartInitialized = true });
+        }
         Ui.ThemeManager.Apply(settings.Current);
         settings.Changed += () => Ui.ThemeManager.Apply(settings.Current);
         _mixer = new AudioMixer { PreferredDeviceId = settings.Current.DeviceId };

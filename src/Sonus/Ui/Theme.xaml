@@ -312,7 +312,7 @@
     </Style>
 
 
-    <!-- Checkbox (lists where several can be picked, e.g. Push to talk > Exclude apps): a rounded box that fills with
+    <!-- Checkbox (lists where several can be picked, e.g. Fade > Exclude apps): a rounded box that fills with
          the accent and shows a check mark. Layers fade by opacity, so the template holds no colour of its own. -->
     <Style x:Key="Check" TargetType="CheckBox">
         <Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}" />

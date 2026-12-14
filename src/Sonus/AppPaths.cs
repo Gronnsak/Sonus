@@ -17,6 +17,6 @@ public static class AppPaths
     public static string Settings => Path.Combine(DataRoot, "settings.json");
     public static string Icons => Path.Combine(DataRoot, "icons");
     public static string Log => Path.Combine(DataRoot, "log.txt");
-    /// Volumes push to talk has lowered right now (Audio/Ducker), put back at the next start if Sonus stops meanwhile.
+    /// Volumes Fade has lowered right now (Audio/Ducker), put back at the next start if Sonus stops meanwhile.
     public static string Lowered => Path.Combine(DataRoot, "lowered.json");
 }

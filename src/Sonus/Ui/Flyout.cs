@@ -287,7 +287,7 @@ public sealed class Flyout : Window
 
     /// Developer aids for pictures: sample meter levels; hidden apps shown.
     public void PreviewMeters() => _mixerPage.PreviewMeters();
-    /// Developer aid (--settings-page apps|push|exclude|theme).
+    /// Developer aid (--settings-page apps|fade|exclude|theme).
     public void PreviewSettingsPage(string page) => _settingsPage.Show(Enum.Parse<SettingsPage.View>(page, ignoreCase: true));
 
     /// Developer aid (--scroll-end): the end of the settings page.

@@ -17,10 +17,12 @@ public interface IVolumeChannel
 /// A call that fails (device unplugged) marks it Failed; the mixer then picks the device again.
 public sealed class AudioDevice : IVolumeChannel, IDisposable
 {
-    readonly IMMDevice _device;
+    readonly IMMDevice? _device;
     readonly IAudioEndpointVolume? _volume;
     readonly IAudioMeterInformation? _meter;
     static Guid _context = Guid.NewGuid();
+    readonly bool _demo;
+    float _demoVolume, _demoPeak;
 
     internal AudioDevice(IMMDevice device, string id)
     {
@@ -31,6 +33,17 @@ public sealed class AudioDevice : IVolumeChannel, IDisposable
         FormFactor = CoreAudio.ReadInt(device, CoreAudio.FormFactor, 10);
         try { _volume = CoreAudio.Activate<IAudioEndpointVolume>(device, CoreAudio.IidAudioEndpointVolume); } catch { Failed = true; }
         try { _meter = CoreAudio.Activate<IAudioMeterInformation>(device, CoreAudio.IidAudioMeterInformation); } catch { }
+    }
+
+    /// Developer aid (--demo, README pictures): a made-up device with no Windows endpoint behind it.
+    internal AudioDevice(string name, int formFactor, float volume, float peak)
+    {
+        Id = "demo";
+        Name = FullName = name;
+        FormFactor = formFactor;
+        _demo = true;
+        _demoVolume = volume;
+        _demoPeak = peak;
     }
 
     public string Id { get; }
@@ -46,6 +59,7 @@ public sealed class AudioDevice : IVolumeChannel, IDisposable
     {
         get
         {
+            if (_demo) return _demoVolume;
             if (_volume is null) return 0;
             try { _volume.GetMasterVolumeLevelScalar(out float v); return v; }
             catch { Failed = true; return 0; }
@@ -66,6 +80,7 @@ public sealed class AudioDevice : IVolumeChannel, IDisposable
     {
         get
         {
+            if (_demo) return _demoPeak;
             if (_meter is null) return 0;
             try { _meter.GetPeakValue(out float p); return p; }
             catch { return 0; }
@@ -88,6 +103,7 @@ public sealed class AudioDevice : IVolumeChannel, IDisposable
 
     public void SetVolume(float volume)
     {
+        if (_demo) { _demoVolume = Math.Clamp(volume, 0f, 1f); return; }
         try { _volume?.SetMasterVolumeLevelScalar(Math.Clamp(volume, 0f, 1f), ref _context); }
         catch { Failed = true; }
     }

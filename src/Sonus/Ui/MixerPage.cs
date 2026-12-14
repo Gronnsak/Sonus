@@ -202,6 +202,13 @@ public sealed class MixerPage : StackPanel
     /// Developer aid for previews: sample meter levels so the picture shows them.
     public void PreviewMeters()
     {
+        if (_mixer.IsDemo)                  // --demo: the made-up levels
+        {
+            _deviceRow?.PreviewPeak(_mixer.Device?.Peak ?? 0);
+            foreach (var app in _mixer.Apps)
+                if (_rows.TryGetValue(app.Key, out var row)) row.PreviewPeak(app.Peak);
+            return;
+        }
         var rnd = new Random(4);
         _deviceRow?.PreviewPeak(0.55);
         foreach (var row in _rows.Values) row.PreviewPeak(rnd.NextDouble() < 0.25 ? 0 : 0.03 + rnd.NextDouble() * 0.6);

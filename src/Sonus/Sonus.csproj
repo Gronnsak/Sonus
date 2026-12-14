@@ -11,6 +11,10 @@
     <!-- Explorer / exe icon (tools\Make-AppIcon.ps1 draws it); the tray icon is drawn at runtime -->
     <ApplicationIcon>Assets\Sonus.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Builds don't carry the folder they were built in (its path holds the Windows user name): the dll's pdb path
+         and the pdb's source paths start at Sonus\ instead, and no Source Link (it maps that folder to GitHub) -->
+    <PathMap>$(MSBuildProjectDirectory)=$(MSBuildProjectName)</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 
 </Project>

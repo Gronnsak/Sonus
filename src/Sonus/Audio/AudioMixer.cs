@@ -33,22 +33,22 @@ internal sealed class Session : IDisposable
         Gone = State == AudioSessionState.Expired || (!App.IsSystem && !ProcessInfo.IsAlive(Pid));
     }
 
-    /// The volume Windows plays the session at (below UserVolume while push to talk lowers it).
+    /// The volume Windows plays the session at (below UserVolume while Fade lowers it).
     public float Volume
     {
         get { try { _volume.GetMasterVolume(out float v); return v; } catch { return 0; } }
     }
 
-    /// The volume the user set: what the mixer's slider shows, and what the session goes back to after push to talk.
+    /// The volume the user set: what the mixer's slider shows, and what the session goes back to after Fade.
     public float UserVolume => _userVolume ?? Volume;
 
-    /// While push to talk lowers the session: the volume it goes back to (also saved in lowered.json).
+    /// While Fade lowers the session: the volume it goes back to (also saved in lowered.json).
     internal float? LoweredFrom => _userVolume;
 
     float? _userVolume;
     float _duckGain = 1, _applied;
 
-    /// Push to talk (AudioMixer.SetDuck): plays at the user's volume x gain; gain 1 puts the user's volume back.
+    /// Fade (AudioMixer.SetDuck): plays at the user's volume x gain; gain 1 puts the user's volume back.
     public void Duck(float gain)
     {
         if (gain >= 1f)
@@ -109,7 +109,7 @@ internal sealed class Session : IDisposable
         if (_userVolume is null) WriteVolume(v);
         else
         {
-            _userVolume = v;                                   // moved while push to talk lowers it
+            _userVolume = v;                                   // moved while Fade lowers it
             WriteVolume(_applied = v * _duckGain);
         }
     }
@@ -155,8 +155,11 @@ public sealed class AppGroup : IVolumeChannel
     public string Name => App.Name;
     public bool IsActive => Sessions.Any(s => s.State == AudioSessionState.Active);
 
-    public float Volume => Sessions.Count > 0 ? Sessions[0].UserVolume : 0;
-    public bool Muted => Sessions.Count > 0 && Sessions.All(s => s.Muted);
+    public float Volume => Demo?.Volume ?? (Sessions.Count > 0 ? Sessions[0].UserVolume : 0);
+    public bool Muted => Demo?.Muted ?? (Sessions.Count > 0 && Sessions.All(s => s.Muted));
+
+    /// Developer aid (--demo, README pictures): a made-up app's volume, mute and level (it has no sessions).
+    internal (float Volume, bool Muted, float Peak)? Demo { get; set; }
 
     /// The app's level in the mix, from the peaks read by AudioMixer.SampleMeters. A session meter measures before
     /// the app's own volume (SessionMeterIsPreVolume) and before call ducking (AudioMixer.MeterGain), so it is scaled
@@ -167,6 +170,7 @@ public sealed class AppGroup : IVolumeChannel
     {
         get
         {
+            if (Demo is { } demo) return demo.Muted ? 0 : demo.Peak;
             float max = 0;
             foreach (var s in Sessions)
             {
@@ -181,8 +185,17 @@ public sealed class AppGroup : IVolumeChannel
     /// The loudest session's meter as Windows reports it (developer aids).
     internal float RawPeak => Sessions.Count == 0 ? 0 : Sessions.Max(s => s.Peak);
 
-    public void SetVolume(float volume) { foreach (var s in Sessions) s.SetVolume(volume); }
-    public void SetMuted(bool muted) { foreach (var s in Sessions) s.SetMuted(muted); }
+    public void SetVolume(float volume)
+    {
+        if (Demo is { } demo) Demo = demo with { Volume = volume };
+        foreach (var s in Sessions) s.SetVolume(volume);
+    }
+
+    public void SetMuted(bool muted)
+    {
+        if (Demo is { } demo) Demo = demo with { Muted = muted };
+        foreach (var s in Sessions) s.SetMuted(muted);
+    }
 }
 
 /// The output device that Sonus shows (the Windows default, or one picked in Settings) and its apps.
@@ -224,6 +237,7 @@ public sealed class AudioMixer : IDisposable
     /// Active output devices, the Windows default first.
     public IReadOnlyList<DeviceEntry> ListDevices()
     {
+        if (IsDemo) return DemoDevices;
         var list = new List<DeviceEntry>();
         string? defaultId = DefaultDeviceId();
         try
@@ -262,6 +276,7 @@ public sealed class AudioMixer : IDisposable
     /// Picks the device to show; returns true when it changed. Cheap enough to call every second.
     public bool RefreshDevice()
     {
+        if (IsDemo) return false;
         IMMDevice? dev = null;
         if (_preferredId is not null)
         {
@@ -365,6 +380,7 @@ public sealed class AudioMixer : IDisposable
     /// Reads the device's sessions and regroups them; raises AppsChanged when the list of apps changed.
     public void RefreshSessions()
     {
+        if (IsDemo) return;
         var seen = new HashSet<string>();
         if (_manager is not null)
         {
@@ -399,7 +415,7 @@ public sealed class AudioMixer : IDisposable
                         // Mute is per app here: a new session of a muted app starts muted (a new tab, an ad), as in EarTrumpet
                         if (_groups.TryGetValue(app.Key, out var group) && group.Sessions.Count > 0 && group.Muted)
                             session.SetMuted(true);
-                        // Starts while push to talk has the sound lowered: lowered too
+                        // Starts while Fade has the sound lowered: lowered too
                         if (DuckGain < 1f && Ducks(session)) session.Duck(DuckGain);
                     }
                     catch (Exception ex) { LogOnce($"session: {ex.GetType().Name} {ex.Message}"); }
@@ -440,13 +456,13 @@ public sealed class AudioMixer : IDisposable
     bool _meterProcesses;
     bool _sessionsFailed;
 
-    /// Push to talk (Ducker): every session plays at its own volume x this; 1 = as set.
+    /// Fade (Ducker): every session plays at its own volume x this; 1 = as set.
     public float DuckGain { get; private set; } = 1;
 
     /// Developer aid (--duck-test): lower only this app.
     internal string? DuckOnly { get; set; }
 
-    /// Apps (keys) push to talk leaves at their volume (Settings > Push to talk > Exclude apps).
+    /// Apps (keys) Fade leaves at their volume (Settings > Fade > Exclude apps).
     HashSet<string> _duckExcluded = new();
 
     public void SetDuckExcluded(IEnumerable<string> keys)
@@ -469,7 +485,7 @@ public sealed class AudioMixer : IDisposable
 
     Dictionary<string, float>? _savedLowered;
 
-    /// lowered.json: the volumes push to talk will put back, while it has them lowered. If Sonus is stopped in the
+    /// lowered.json: the volumes Fade will put back, while it has them lowered. If Sonus is stopped in the
     /// middle (killed, crashed), the next start puts them back (RestoreLoweredVolumes): Windows remembers an app's
     /// volume, so the lowered one would otherwise stay. Written when it changes, deleted when all are back.
     void SaveLowered()
@@ -493,7 +509,7 @@ public sealed class AudioMixer : IDisposable
         _savedLowered = now.Count == 0 ? null : now;
     }
 
-    /// At start: volumes push to talk had lowered when Sonus last stopped (lowered.json) go back.
+    /// At start: volumes Fade had lowered when Sonus last stopped (lowered.json) go back.
     public int RestoreLoweredVolumes()
     {
         if (!System.IO.File.Exists(AppPaths.Lowered)) return 0;
@@ -504,7 +520,7 @@ public sealed class AudioMixer : IDisposable
             foreach (var s in _sessions.Values)
                 if (saved.TryGetValue(s.InstanceId, out float v)) { s.SetVolume(v); n++; }
             System.IO.File.Delete(AppPaths.Lowered);
-            Log.Write($"push to talk: put back {n} of {saved.Count} volumes left lowered when Sonus stopped");
+            Log.Write($"fade: put back {n} of {saved.Count} volumes left lowered when Sonus stopped");
         }
         catch (Exception ex) { Log.Write($"lowered.json: {ex.Message}"); }
         return n;
@@ -514,6 +530,43 @@ public sealed class AudioMixer : IDisposable
     /// App names in the order people expect: case ignored, numbers by value ("App 2" before "App 10").
     public static readonly StringComparer NameOrder = StringComparer.Create(System.Globalization.CultureInfo.CurrentCulture,
         System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
+
+    /// Developer aid (--demo, README pictures): a made-up device and apps in place of this PC's, so none of the PC's
+    /// devices or apps show. An app's icon comes from its running copy when there is one (same key).
+    internal bool IsDemo { get; private set; }
+
+    internal static readonly (string Key, string Name, float Volume, bool Muted, float Peak)[] DemoApps =
+    [
+        ("spotify", "Spotify", 0.8f, false, 0.62f),
+        ("discord", "Discord", 1f, false, 0.4f),
+        ("chrome", "Google Chrome", 0.55f, false, 0.16f),
+        ("steam", "Steam", 0.7f, true, 0f),
+        (AppInfo.SystemKey, "System sounds", 1f, false, 0f),
+    ];
+
+    static readonly DeviceEntry[] DemoDevices =
+    [
+        new("demo", "Headphones", "Headphones", true, 3, null),
+        new("demo-speakers", "Speakers", "Speakers", false, 1, null),
+        new("demo-tv", "TV", "TV (HDMI)", false, 9, null),
+    ];
+
+    internal void UseDemo()
+    {
+        var running = _groups.Values.ToDictionary(g => g.Key, g => g.App.ExePath);
+        ClearSessions();
+        Device?.Dispose();
+        Device = new AudioDevice("Headphones", formFactor: 3, volume: 0.64f, peak: 0.56f);
+        IsDemo = true;
+        _previewApps.Clear();
+        foreach (var (key, name, volume, muted, peak) in DemoApps)
+        {
+            var app = key == AppInfo.SystemKey ? AppInfo.SystemSounds : new AppInfo(key, name, running.GetValueOrDefault(key), false);
+            _previewApps.Add(new AppGroup(app, this) { Demo = (volume, muted, peak) });
+        }
+        Regroup();
+        DeviceChanged?.Invoke();
+    }
 
     /// Developer aid (--sample-apps): extra rows without sessions, to see a long list.
     internal void AddPreviewApps(int count)

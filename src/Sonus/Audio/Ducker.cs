@@ -4,11 +4,11 @@ using Sonus.Input;
 
 namespace Sonus.Audio;
 
-/// Push to talk: while the key is held every app fades down to Level of its own volume, and back up when the key is
-/// let go. The fade follows an S-curve in dB (smoothstep): quick on the way down so the first words aren't spoken
-/// over the music, slower on the way back. Pressing again halfway turns it around from where it is.
-/// Only the apps' session volumes change (AudioMixer.SetDuck): the master volume and the mixer's sliders stay where
-/// the user put them. UI thread only.
+/// Fade (push to talk, dictation): while the key is held every app fades down to Level of its own volume, and back
+/// up when the key is let go. The fade follows an S-curve in dB (smoothstep): quick on the way down so the first
+/// words aren't spoken over the music, slower on the way back. Pressing again halfway turns it around from where it
+/// is. Only the apps' session volumes change (AudioMixer.SetDuck): the master volume and the mixer's sliders stay
+/// where the user put them. UI thread only.
 public sealed class Ducker : IDisposable
 {
     public const double DownSeconds = 0.15, UpSeconds = 0.5;
@@ -70,7 +70,7 @@ public sealed class Ducker : IDisposable
         if (_watch is not null && _logged < 20)
         {
             _logged++;
-            Log.Write(held ? $"push to talk: {KeyWatch.KeyName(Key)} down" : $"push to talk: up after {t - _downAt:0.0} s");
+            Log.Write(held ? $"fade: {KeyWatch.KeyName(Key)} down" : $"fade: up after {t - _downAt:0.0} s");
         }
         if (held) _downAt = t;
         if (held) _mixer.RefreshSessions();                    // sounds that started since the last refresh (1 s)
@@ -101,7 +101,7 @@ public sealed class Ducker : IDisposable
         // (that check let the sound back up 0.7 s into every press)
         if (now - _downAt >= MaxHoldSeconds - 0.5)
         {
-            Log.Write($"push to talk: {KeyWatch.KeyName(Key)} held for {MaxHoldSeconds / 60:0} min without a key-up: sound back");
+            Log.Write($"fade: {KeyWatch.KeyName(Key)} held for {MaxHoldSeconds / 60:0} min without a key-up: sound back");
             _watch?.ForgetDown();
             SetHeld(false);
         }

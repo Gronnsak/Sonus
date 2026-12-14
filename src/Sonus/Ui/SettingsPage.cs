@@ -7,8 +7,8 @@ using Sonus.Input;
 
 namespace Sonus.Ui;
 
-/// Settings tab: which output device to show, then General with its own pages (apps in the mixer, push to talk and
-/// its excluded apps, theme), start with Windows and links out.
+/// Settings tab: which output device to show, then General with its own pages (apps in the mixer, Fade and its
+/// excluded apps, theme), start with Windows and links out.
 public sealed class SettingsPage : StackPanel
 {
     readonly AudioMixer _mixer;
@@ -24,7 +24,7 @@ public sealed class SettingsPage : StackPanel
     }
 
     /// The settings themselves, or one of their pages (a row with a chevron opens it, Back returns).
-    public enum View { Main, Apps, Push, Exclude, Theme }
+    public enum View { Main, Apps, Fade, Exclude, Theme }
 
     View _view;
 
@@ -37,7 +37,7 @@ public sealed class SettingsPage : StackPanel
         switch (_view)
         {
             case View.Apps: BuildApps(); break;
-            case View.Push: BuildPush(); break;
+            case View.Fade: BuildFade(); break;
             case View.Exclude: BuildExclude(); break;
             case View.Theme: BuildTheme(); break;
             default: BuildMain(); break;
@@ -78,7 +78,7 @@ public sealed class SettingsPage : StackPanel
         // ---- general
         Section("GENERAL");
         Children.Add(LinkRow(Glyph(""), "Apps in the mixer", () => Show(View.Apps), AppsNote(s), inside: true));
-        Children.Add(LinkRow(Glyph(""), "Push to talk", () => Show(View.Push), PushNote(s), inside: true));
+        Children.Add(LinkRow(Glyph(""), "Fade", () => Show(View.Fade), FadeNote(s), inside: true));
         Children.Add(LinkRow(Glyph(""), "Theme", () => Show(View.Theme), ThemeNote(s), inside: true));
         bool dev = Autostart.IsDevelopmentBuild;
         Children.Add(SwitchRow(Glyph("\uE7E8"), "Start with Windows", dev ? "Install first (tools\\Install-Sonus.ps1)" : null,
@@ -94,7 +94,7 @@ public sealed class SettingsPage : StackPanel
 
     static string AppsNote(AppSettings s) => s.HiddenApps.Count == 0 ? "All shown" : $"{s.HiddenApps.Count} hidden";
 
-    static string PushNote(AppSettings s) =>
+    static string FadeNote(AppSettings s) =>
         !s.DuckEnabled ? "Off" : s.DuckKey > 0 ? $"On · {KeyWatch.KeyName(s.DuckKey)}" : "On · no key chosen yet";
 
     static string ExcludeNote(AppSettings s) =>
@@ -114,14 +114,14 @@ public sealed class SettingsPage : StackPanel
                 on => _settings.Update(x => x.WithHidden(key, name, !on))));
     }
 
-    /// Push to talk page: on/off, the key, how far apps go down, and the apps it leaves alone.
-    void BuildPush()
+    /// Fade page (push to talk, dictation): on/off, the key, how far apps go down, and the apps it leaves alone.
+    void BuildFade()
     {
         var s = _settings.Current;
         BackRow(View.Main);
-        Section("PUSH TO TALK");
-        Hint("While the key is held, apps fade down, and back up when you let go. Sonus only listens: the key still works in other apps.");
-        Children.Add(SwitchRow(Glyph(""), "Lower the sound while the key is held", null, s.DuckEnabled,
+        Section("FADE");
+        Hint("Hold a key and every app fades down, for push to talk or dictation. Let go and the sound comes back. Sonus only listens: the key still works in other apps.");
+        Children.Add(SwitchRow(Glyph(""), "Fade while the key is held", null, s.DuckEnabled,
             on => _settings.Update(x => x with { DuckEnabled = on })));
         var keyButton = new Button
         {
@@ -148,7 +148,7 @@ public sealed class SettingsPage : StackPanel
         var levelRight = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
         levelRight.Children.Add(slider);
         levelRight.Children.Add(level);
-        var levelRow = RowShell(Glyph(""), "Lower apps to", "Of each app's own volume", levelRight);
+        var levelRow = RowShell(Glyph(""), "Fade to", "Of each app's own volume", levelRight);
         levelRow.Cursor = null;
         var excludeRow = LinkRow(Glyph(""), "Exclude apps", () => Show(View.Exclude), ExcludeNote(s), inside: true);
         foreach (var row in new[] { keyRow, levelRow, excludeRow })
@@ -159,12 +159,12 @@ public sealed class SettingsPage : StackPanel
         }
     }
 
-    /// Exclude page: a checkbox per app; checked = push to talk leaves it at its volume.
+    /// Exclude page: a checkbox per app; checked = Fade leaves it at its volume.
     void BuildExclude()
     {
         var s = _settings.Current;
-        BackRow(View.Push);
-        Section("EXCLUDE FROM PUSH TO TALK");
+        BackRow(View.Fade);
+        Section("EXCLUDE FROM FADE");
         Hint("Checked apps keep their volume while the key is held. The others fade down.");
         var apps = KnownApps(s.DuckExclude);
         if (apps.Count == 0) Hint("No apps yet: they show up once they play sound.");
@@ -311,7 +311,7 @@ public sealed class SettingsPage : StackPanel
 
     KeyWatch? _capture;
 
-    /// Click: the next key pressed anywhere becomes the push-to-talk key. Click again or Esc: keep the old one.
+    /// Click: the next key pressed anywhere becomes the Fade key. Click again or Esc: keep the old one.
     void CaptureKey(Button button)
     {
         string current = KeyLabel(_settings.Current.DuckKey);

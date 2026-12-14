@@ -4,8 +4,8 @@ using System.Windows.Threading;
 
 namespace Sonus.Input;
 
-/// Watches one key system-wide for push to talk: a low-level keyboard hook (WH_KEYBOARD_LL) on a thread of its own
-/// sees the key go down and up without taking it from other programs. RegisterHotKey can't do that: it reports no
+/// Watches one key system-wide for Fade (push to talk): a low-level keyboard hook (WH_KEYBOARD_LL) on a thread of its
+/// own sees the key go down and up without taking it from other programs. RegisterHotKey can't do that: it reports no
 /// key-up, and only one program can have a key (the push-to-talk program may already have it as its hotkey).
 /// The hook only compares a number and posts to the UI thread: every keystroke on the PC waits for it, and Windows
 /// drops a hook that keeps it waiting. It never swallows a key.
