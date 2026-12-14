@@ -12,7 +12,6 @@ public sealed class LevelMeter : FrameworkElement
     const double HoldSeconds = 0.9;
     const double HoldFallPerSecond = 0.6;
 
-    static readonly Brush Fill = CreateFill();
 
     double _level, _hold, _holdAge;
 
@@ -63,7 +62,7 @@ public sealed class LevelMeter : FrameworkElement
         {
             // The gradient spans the whole track; the fill uncovers it, so colours sit at fixed levels
             dc.PushClip(new RectangleGeometry(new Rect(0, 0, w * _level, h)));
-            dc.DrawRoundedRectangle(Fill, null, track, h / 2, h / 2);
+            dc.DrawRoundedRectangle(Palette.MeterFill, null, track, h / 2, h / 2);
             dc.Pop();
         }
         if (_hold > 0.02)
@@ -71,22 +70,5 @@ public sealed class LevelMeter : FrameworkElement
             double x = Math.Clamp(w * _hold - 1, 0, w - 2);
             dc.DrawRectangle(Palette.Text, null, new Rect(x, 0, 2, h));
         }
-    }
-
-    static Brush CreateFill()
-    {
-        var b = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0),
-            GradientStops =
-            {
-                new GradientStop(Palette.AccentColor, 0),
-                new GradientStop(Palette.AccentColor, 0.80),
-                new GradientStop(Palette.WarnColor, 0.92),
-                new GradientStop(Palette.BadColor, 1.0),
-            },
-        };
-        b.Freeze();
-        return b;
     }
 }

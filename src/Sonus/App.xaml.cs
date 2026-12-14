@@ -49,6 +49,8 @@ public partial class App : Application
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
 
         var settings = new SettingsStore(AppSettings.Load());
+        Ui.ThemeManager.Apply(settings.Current);
+        settings.Changed += () => Ui.ThemeManager.Apply(settings.Current);
         _mixer = new AudioMixer { PreferredDeviceId = settings.Current.DeviceId };
         _tray = new TrayController(_mixer, settings);
         _tray.ExitRequested += (_, _) => Shutdown();

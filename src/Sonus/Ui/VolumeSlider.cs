@@ -59,7 +59,7 @@ public sealed class VolumeSlider : FrameworkElement
         double w = ActualWidth, h = ActualHeight;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));     // whole area takes clicks
         var track = new Rect(Inset, (h - TrackHeight) / 2, Math.Max(0, w - ThumbSize), TrackHeight);
-        dc.DrawRoundedRectangle(Palette.Raised, null, track, TrackHeight / 2, TrackHeight / 2);
+        dc.DrawRoundedRectangle(Palette.SliderTrack, null, track, TrackHeight / 2, TrackHeight / 2);
 
         double x = track.Left + track.Width * _value / 100.0;
         var fill = _muted ? Palette.MutedFill : Palette.Accent;
@@ -67,7 +67,15 @@ public sealed class VolumeSlider : FrameworkElement
             dc.DrawRoundedRectangle(fill, null, new Rect(track.Left, track.Top, x - track.Left, TrackHeight), TrackHeight / 2, TrackHeight / 2);
 
         bool hot = IsMouseOver || IsMouseCaptured;
-        dc.DrawEllipse(hot && !_muted ? Palette.Accent : Palette.Text, new Pen(fill, 2), new Point(x, h / 2), ThumbSize / 2 - 1, ThumbSize / 2 - 1);
+        var center = new Point(x, h / 2);
+        if (Palette.WindowsLook)
+        {
+            // Windows 11: a disc with a fine edge and an accent dot that grows on hover and shrinks while held
+            dc.DrawEllipse(Palette.ThumbFill, new Pen(Palette.Line, 1), center, ThumbSize / 2 - 0.5, ThumbSize / 2 - 0.5);
+            double dot = IsMouseCaptured ? 3.5 : hot ? 5.5 : 4.5;
+            dc.DrawEllipse(fill, null, center, dot, dot);
+        }
+        else dc.DrawEllipse(hot && !_muted ? Palette.Accent : Palette.ThumbFill, new Pen(fill, 2), center, ThumbSize / 2 - 1, ThumbSize / 2 - 1);
     }
 
     protected override void OnMouseEnter(MouseEventArgs e) => InvalidateVisual();

@@ -28,6 +28,7 @@ public sealed class SettingsPage : StackPanel
         _capture?.Dispose();
         _capture = null;
         Children.Clear();
+        if (_themePage) { BuildTheme(); return; }
         var s = _settings.Current;
 
         // ---- output device
@@ -85,8 +86,8 @@ public sealed class SettingsPage : StackPanel
         var level = new TextBlock
         {
             Text = $"{s.DuckLevel} %", Width = 38, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (Brush)FindResource("Muted"), FontSize = 12,
-        };
+            FontSize = 12,
+        }.Themed(TextBlock.ForegroundProperty, "Muted");
         var slider = new VolumeSlider { Width = 116, Value = s.DuckLevel, VerticalAlignment = VerticalAlignment.Center, ToolTip = null };
         slider.ValueChanged += v =>
         {
@@ -110,6 +111,7 @@ public sealed class SettingsPage : StackPanel
 
         // ---- general
         Section("GENERAL");
+        Children.Add(LinkRow(Glyph("\uE790"), "Theme", () => ShowTheme(true), ThemeNote(s), inside: true));
         bool dev = Autostart.IsDevelopmentBuild;
         Children.Add(SwitchRow(Glyph(""), "Start with Windows", dev ? "Install first (tools\\Install-Sonus.ps1)" : null,
             Autostart.IsEnabled, on =>
@@ -120,6 +122,132 @@ public sealed class SettingsPage : StackPanel
             }, enabled: !dev));
         Children.Add(LinkRow(Glyph(""), "Windows sound settings", () => Open("ms-settings:sound")));
         Children.Add(LinkRow(Glyph(""), "Open the data folder", () => Open(AppPaths.DataRoot)));
+    }
+
+    bool _themePage;
+
+    /// Theme page (from General) or the settings themselves; Flyout shows the settings each time it opens.
+    public void ShowTheme(bool show)
+    {
+        _themePage = show;
+        Rebuild();
+        (Parent as ScrollViewer)?.ScrollToTop();
+    }
+
+    /// Back to the settings themselves next time the page is built (the flyout opens).
+    public void LeaveTheme() => _themePage = false;
+
+    static string KeyLabel(int vk) => vk > 0 ? KeyWatch.KeyName(vk) : "Choose";
+
+    static string ThemeNote(AppSettings s)
+    {
+        if (s.ThemeWindows) return "Windows";
+        var name = Themes.ById(s.ThemeId).Name;
+        if (!Themes.TryHex(s.ThemeAccent, out var accent)) return name;
+        var known = Themes.Accents.FirstOrDefault(a => a.Color == accent).Name;
+        return $"{name} · {known ?? Themes.ToHex(accent)}";
+    }
+
+    /// Theme page: the themes as small previews, then the accent colours. All change the UI at once.
+    void BuildTheme()
+    {
+        var s = _settings.Current;
+        var back = RowShell(Glyph("\uE72B"), "Back", null, new FrameworkElement(), minHeight: 34);
+        back.MouseLeftButtonUp += (_, _) => ShowTheme(false);
+        Children.Add(back);
+
+        Section("THEME");
+        Children.Add(SwitchRow(Glyph("\uE770"), "Windows", "Windows' look, light/dark mode and accent",
+            s.ThemeWindows, on => _settings.Update(x => x with { ThemeWindows = on })));
+        var body = new StackPanel();
+        if (s.ThemeWindows)
+        {
+            Hint("Windows decides the colors now: its light or dark mode and its accent color. Turn off Windows to pick your own.");
+            body.IsEnabled = false;
+            body.Opacity = 0.45;
+        }
+        body.Children.Add(Label("COLORS", first: false));
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(3, 0, 3, 0) };
+        foreach (var (id, theme) in Themes.All)
+        {
+            string themeId = id;
+            grid.Children.Add(ThemeTile(theme, s.ThemeId == id, () => _settings.Update(x => x with { ThemeId = themeId, ThemeAccent = null })));
+        }
+        body.Children.Add(grid);
+
+        body.Children.Add(Label("ACCENT", first: false));
+        var own = Themes.OwnAccent(s.ThemeId);
+        Themes.TryHex(s.ThemeAccent, out var picked);
+        bool ownPicked = s.ThemeAccent is null || picked == own;
+        var swatches = new WrapPanel { Margin = new Thickness(4, 0, 0, 4) };
+        swatches.Children.Add(Swatch(own, $"{Themes.ById(s.ThemeId).Name}'s own", ownPicked, () => _settings.Update(x => x with { ThemeAccent = null })));
+        foreach (var (name, color) in Themes.Accents)
+        {
+            if (color == own) continue;
+            string hex = Themes.ToHex(color);
+            swatches.Children.Add(Swatch(color, name, !ownPicked && picked == color, () => _settings.Update(x => x with { ThemeAccent = hex })));
+        }
+        body.Children.Add(swatches);
+        Children.Add(body);
+    }
+
+    TextBlock Label(string text, bool first) =>
+        new() { Text = text, Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(6, first ? 4 : 18, 0, 6) };
+
+    /// A theme as a small card in its own colours: name, and a slider with its accent.
+    FrameworkElement ThemeTile(ThemeColors t, bool selected, Action pick)
+    {
+        Brush B(Color c) => new SolidColorBrush(c);
+        var name = new TextBlock { Text = t.Name, Foreground = B(t.Text), FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+        var check = new TextBlock
+        {
+            Text = "\uE73E", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 12, Foreground = B(t.Accent),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Visibility = selected ? Visibility.Visible : Visibility.Collapsed,
+        };
+        var top = new Grid { Children = { name, check } };
+        // A mixer row in miniature: track, accent fill, thumb
+        var slider = new Grid { Height = 12, Margin = new Thickness(0, 8, 0, 0) };
+        slider.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = B(t.SliderTrack), VerticalAlignment = VerticalAlignment.Center });
+        slider.Children.Add(new Border
+        {
+            Height = 4, CornerRadius = new CornerRadius(2), Background = B(t.Accent), VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left, Width = 70,
+        });
+        slider.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = 12, Height = 12, Fill = B(t.ThumbFill), Stroke = B(t.Accent), StrokeThickness = 2,
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(64, 0, 0, 0),
+        });
+        var tile = new Border
+        {
+            Background = B(t.Panel), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 9, 11, 10), Margin = new Thickness(3),
+            BorderThickness = new Thickness(selected ? 2 : 1), Cursor = System.Windows.Input.Cursors.Hand,
+            Child = new StackPanel { Children = { top, slider } }, ToolTip = t.Name,
+        };
+        if (selected) tile.SetResourceReference(Border.BorderBrushProperty, "Accent");
+        else tile.BorderBrush = B(t.Line);
+        tile.MouseLeftButtonUp += (_, _) => { if (!selected) pick(); };
+        return tile;
+    }
+
+    /// One accent: a dot, ringed when it is the one in use.
+    FrameworkElement Swatch(Color c, string name, bool selected, Action pick)
+    {
+        var ring = new Border
+        {
+            Width = 30, Height = 30, CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(2), Margin = new Thickness(0, 0, 3, 3),
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, ToolTip = name,
+            Child = new System.Windows.Shapes.Ellipse { Width = 20, Height = 20, Fill = new SolidColorBrush(c) },
+        };
+        if (selected) ring.SetResourceReference(Border.BorderBrushProperty, "Text");
+        else
+        {
+            ring.MouseEnter += (_, _) => ring.SetResourceReference(Border.BorderBrushProperty, "HoverLine");
+            ring.MouseLeave += (_, _) => ring.BorderBrush = Brushes.Transparent;
+        }
+        ring.MouseLeftButtonUp += (_, _) => { if (!selected) pick(); };
+        return ring;
     }
 
     /// A setting changes without the page being rebuilt (Flyout skips the rebuild): the slider being dragged stays.
@@ -156,8 +284,6 @@ public sealed class SettingsPage : StackPanel
         _capture = KeyWatch.Capture(Dispatcher, Next);
     }
 
-    static string KeyLabel(int vk) => vk > 0 ? KeyWatch.KeyName(vk) : "Choose";
-
     static void Open(string target)
     {
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
@@ -177,12 +303,12 @@ public sealed class SettingsPage : StackPanel
     {
         var check = new TextBlock
         {
-            Text = "\uE73E", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13, Foreground = (Brush)FindResource("Accent"),
+            Text = "\uE73E", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
             Visibility = selected ? Visibility.Visible : Visibility.Hidden,
-        };
+        }.Themed(TextBlock.ForegroundProperty, "Accent");
         var icon = Glyph(glyph);
-        if (selected) ((TextBlock)icon).Foreground = (Brush)FindResource("Accent");
+        if (selected) icon.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         var row = RowShell(icon, name, note, check, minHeight: 34);
         row.ToolTip = tooltip;
         row.MouseLeftButtonUp += (_, _) => { if (!selected) pick(); };
@@ -192,8 +318,8 @@ public sealed class SettingsPage : StackPanel
     FrameworkElement Glyph(string glyph) => new TextBlock
     {
         Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 15, Width = 22, TextAlignment = TextAlignment.Center,
-        Foreground = (Brush)FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center,
-    };
+        VerticalAlignment = VerticalAlignment.Center,
+    }.Themed(TextBlock.ForegroundProperty, "Muted");
 
     /// Icon, name (+ muted note), switch on the right. Clicking anywhere on the row flips the switch.
     FrameworkElement SwitchRow(FrameworkElement icon, string name, string? note, bool on, Action<bool> changed, bool enabled = true)
@@ -211,14 +337,16 @@ public sealed class SettingsPage : StackPanel
         return row;
     }
 
-    FrameworkElement LinkRow(FrameworkElement icon, string name, Action click)
+    /// A row that opens something: outside Sonus (arrow out), or a page inside Settings (chevron).
+    FrameworkElement LinkRow(FrameworkElement icon, string name, Action click, string? note = null, bool inside = false)
     {
         var arrow = new TextBlock
         {
-            Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 12, Foreground = (Brush)FindResource("Muted"),
+            Text = inside ? "\uE76C" : "\uE8A7", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
         };
-        var row = RowShell(icon, name, null, arrow);
+        arrow.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        var row = RowShell(icon, name, note, arrow);
         row.MouseLeftButtonUp += (_, _) => click();
         return row;
     }
@@ -240,7 +368,7 @@ public sealed class SettingsPage : StackPanel
             Child = dock, Padding = new Thickness(8, 6, 6, 6), CornerRadius = new CornerRadius(9), Background = Brushes.Transparent,
             Cursor = System.Windows.Input.Cursors.Hand, MinHeight = minHeight,
         };
-        row.MouseEnter += (_, _) => row.Background = (Brush)FindResource("HoverBg");
+        row.MouseEnter += (_, _) => row.SetResourceReference(Border.BackgroundProperty, "HoverBg");
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
         return row;
     }

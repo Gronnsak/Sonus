@@ -36,8 +36,8 @@ public static class AppIcons
         {
             Text = fallbackGlyph, FontFamily = (FontFamily)Application.Current.FindResource("IconFont"), FontSize = size * 0.72,
             Width = size, Height = size, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (Brush)Application.Current.FindResource("Muted"), Padding = new Thickness(0, size * 0.12, 0, 0),
-        };
+            Padding = new Thickness(0, size * 0.12, 0, 0),
+        }.Themed(TextBlock.ForegroundProperty, "Muted");
     }
 
     static string PngPath(string key) =>

@@ -29,6 +29,14 @@ public sealed class TrayController : IDisposable
         ConfigureDucker();
         settings.Changed += ConfigureDucker;
 
+        TrayIconRenderer.Style = TrayStyle.For(Ui.ThemeManager.Current);
+        Ui.ThemeManager.Changed += () =>
+        {
+            TrayIconRenderer.Style = TrayStyle.For(Ui.ThemeManager.Current);
+            _rendered = null;
+            UpdateIcon();
+        };
+
         _icon = new NotifyIcon { Text = "Sonus", Visible = false };
         _icon.MouseUp += (_, e) =>
         {

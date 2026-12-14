@@ -31,13 +31,13 @@ public sealed class ChannelRow : Border
         _name = new TextBlock
         {
             Text = channel.Name, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = (Brush)FindResource("Text"), ToolTip = channel.Name,
-        };
+            ToolTip = channel.Name,
+        }.Themed(TextBlock.ForegroundProperty, "Text");
         _value = new TextBlock
         {
             Width = 34, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5,
-            Foreground = (Brush)FindResource("Muted"), Margin = new Thickness(0, 0, 4, 1),
-        };
+            Margin = new Thickness(0, 0, 4, 1),
+        }.Themed(TextBlock.ForegroundProperty, "Muted");
         System.Windows.Documents.Typography.SetNumeralAlignment(_value, FontNumeralAlignment.Tabular);
         _mute = new Button { Style = (Style)FindResource("IconBtn"), Width = 26, Height = 26, ToolTip = "Mute" };
         _mute.Click += (_, _) =>
@@ -88,7 +88,7 @@ public sealed class ChannelRow : Border
 
         if (hover)
         {
-            MouseEnter += (_, _) => { Background = (Brush)FindResource("HoverBg"); if (_hide is not null) _hide.Visibility = Visibility.Visible; };
+            MouseEnter += (_, _) => { SetResourceReference(BackgroundProperty, "HoverBg"); if (_hide is not null) _hide.Visibility = Visibility.Visible; };
             MouseLeave += (_, _) => { Background = Brushes.Transparent; if (_hide is not null && !_isHiddenApp) _hide.Visibility = Visibility.Hidden; };
         }
         Sync();
@@ -134,14 +134,14 @@ public sealed class ChannelRow : Border
             _value.Text = v.ToString();
         }
         _slider.Muted = _muted;
-        _value.Foreground = (Brush)FindResource(_muted ? "Warn" : "Muted");
+        _value.SetResourceReference(TextBlock.ForegroundProperty, _muted ? "Warn" : "Muted");
         ShowMute(_muted, _slider.Value);
     }
 
     void ShowMute(bool muted, int volume)
     {
         _mute.Content = muted ? "" : TrayIconRenderer.VolumeGlyph(volume);
-        _mute.Foreground = (Brush)FindResource(muted ? "Warn" : "Muted");
+        _mute.SetResourceReference(Control.ForegroundProperty, muted ? "Warn" : "Muted");
         _mute.ToolTip = muted ? "Unmute" : "Mute";
     }
 

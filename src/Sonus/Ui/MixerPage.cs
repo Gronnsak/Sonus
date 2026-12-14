@@ -41,9 +41,9 @@ public sealed class MixerPage : StackPanel
 
         _deviceCard = new Border
         {
-            Background = (Brush)FindResource("Inset"), BorderBrush = (Brush)FindResource("InsetLine"), BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Padding = new Thickness(4, 4, 4, 4),
-        };
+        }.Themed(Border.BorderBrushProperty, "InsetLine").Themed(Border.BackgroundProperty, "Inset");
         Children.Add(_deviceCard);
 
         // "APPS" + the show-hidden toggle
@@ -106,13 +106,13 @@ public sealed class MixerPage : StackPanel
         }
         var tile = new Border
         {
-            Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Background = (Brush)FindResource("AccentDim"),
+            Width = 30, Height = 30, CornerRadius = new CornerRadius(8),
             Child = _deviceGlyph = new TextBlock
             {
-                Text = DeviceGlyph(d.FormFactor), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 16, Foreground = (Brush)FindResource("Text"),
+                Text = DeviceGlyph(d.FormFactor), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 16,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
+            }.Themed(TextBlock.ForegroundProperty, "Text"),
+        }.Themed(Border.BackgroundProperty, "AccentDim");
         _deviceRow = new ChannelRow(d, tile, hideToggle: null, hover: false) { NameWeight = FontWeights.SemiBold, ToolTip = d.FullName };
         _deviceRow.Changed += () => Changed?.Invoke();
         _deviceCard.Child = _deviceRow;

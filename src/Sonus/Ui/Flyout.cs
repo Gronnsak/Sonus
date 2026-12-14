@@ -53,7 +53,7 @@ public sealed class Flyout : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         FontFamily = (FontFamily)FindResource("UiFont");
         FontSize = 13;
-        Foreground = (Brush)FindResource("Text");
+        SetResourceReference(ForegroundProperty, "Text");
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Title = "Sonus";
@@ -74,13 +74,13 @@ public sealed class Flyout : Window
 
         var tile = new Border
         {
-            Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Background = (Brush)FindResource("Accent"),
+            Width = 22, Height = 22, CornerRadius = new CornerRadius(6),
             Child = new TextBlock
             {
-                Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13, Foreground = (Brush)FindResource("OnAccent"),
+                Text = "", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 13,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
+            }.Themed(TextBlock.ForegroundProperty, "OnAccent"),
+        }.Themed(Border.BackgroundProperty, "Accent");
         var title = new StackPanel
         {
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
@@ -98,19 +98,19 @@ public sealed class Flyout : Window
 
         _card = new Border
         {
-            Background = (Brush)FindResource("Panel"), BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 10, 10, 10), Width = CardWidth,
             Child = new DockPanel { Children = { header, _page } },
-        };
+        }.Themed(Border.BorderBrushProperty, "Line").Themed(Border.BackgroundProperty, "Panel");
         DockPanel.SetDock(header, Dock.Top);
         // The shadow is its own cached layer behind the card: with the effect on the card itself, every meter frame
         // would blur the whole card again
         var shadow = new Border
         {
-            Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(14),
             Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 3, Opacity = 0.5 },
             CacheMode = new BitmapCache(),
-        };
+        }.Themed(Border.BackgroundProperty, "Panel");
         _root = new Grid { Margin = new Thickness(14), RenderTransform = _slide, Children = { shadow, _card } };
         Content = _root;
 
@@ -125,6 +125,9 @@ public sealed class Flyout : Window
         {
             if (_tabSettings.IsChecked == true && IsVisible) Dispatcher.BeginInvoke(_settingsPage.Rebuild);
         };
+
+        // Drawn controls (sliders, meters) take the new theme's brushes on their next render
+        ThemeManager.Changed += () => Redraw(_root);
 
         Deactivated += (_, _) => { if (!IsPreview) HideFlyout(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) HideFlyout(); };
@@ -151,8 +154,16 @@ public sealed class Flyout : Window
         LevelsChanged?.Invoke();
     }
 
+    static void Redraw(DependencyObject o)
+    {
+        if (o is UIElement e) e.InvalidateVisual();
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) Redraw(VisualTreeHelper.GetChild(o, i));
+    }
+
     public void ShowFlyout(bool settingsTab = false)
     {
+        ThemeManager.FollowWindows();
+        _settingsPage.LeaveTheme();
         _mixer.RefreshDevice();
         _mixer.RefreshSessions();
         _mixerPage.ResetShowHidden();
@@ -276,6 +287,9 @@ public sealed class Flyout : Window
 
     /// Developer aids for pictures: sample meter levels; hidden apps shown.
     public void PreviewMeters() => _mixerPage.PreviewMeters();
+    /// Developer aid (--theme-page).
+    public void PreviewThemePage() => _settingsPage.ShowTheme(true);
+
     /// Developer aid (--scroll-end): the end of the settings page.
     public void PreviewScrollEnd() => _settingsScroll.ScrollToEnd();
 

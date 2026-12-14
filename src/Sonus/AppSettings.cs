@@ -33,6 +33,11 @@ public sealed record AppSettings
     /// Virtual-key code of the push-to-talk hotkey; 0 = none chosen yet (Settings).
     public int DuckKey { get; init; }
     public int DuckLevel { get; init; } = 25;
+    /// Theme (Ui/Themes): its id, and an accent picked over its own ("#RRGGBB"; null = the theme's own).
+    public string ThemeId { get; init; } = Ui.Themes.DefaultId;
+    public string? ThemeAccent { get; init; }
+    /// Look like Windows 11 and follow its light/dark mode and accent instead (Ui/ThemeManager).
+    public bool ThemeWindows { get; init; }
 
     public bool IsHidden(string key) => HiddenApps.Any(h => h.Key == key);
 

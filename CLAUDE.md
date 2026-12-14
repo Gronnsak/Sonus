@@ -2,8 +2,8 @@
 
 A Windows tray volume mixer that replaces EarTrumpet. Left-click the tray icon: a flyout above the taskbar with the
 output device (master volume, mute, live level) and one row per app (volume, mute, live level, hide). Settings tab:
-output device, which apps show in the mixer, push to talk, start with Windows. Look: warm dark beige with a green
-accent (Theme.xaml).
+output device, which apps show in the mixer, push to talk, theme, start with Windows. Default look: warm dark beige
+with a green accent (Theme.xaml); other themes and a Windows 11 look in Settings > Theme.
 
 ## Layout
 - `Sonus.slnx`, `src/Sonus/` (WPF + WinForms NotifyIcon, .NET 10, no NuGet packages). Build: `dotnet build Sonus.slnx`.
@@ -22,6 +22,15 @@ accent (Theme.xaml).
   untouched. Off by default, no key until one is chosen. KeyWatch is a WH_KEYBOARD_LL hook on its own thread: sees
   key-down and key-up without taking the key (the push-to-talk program's own RegisterHotKey keeps working). `lowered.json` in the data folder holds the volumes to put back while
   lowered; the next start puts them back if Sonus was stopped in the middle (Windows remembers an app's volume).
+- Themes: `Ui/Themes.cs` (Sonus = default, Graphite, Midnight, Paper; ten accents; Windows 11 light/dark),
+  `Ui/ThemeManager.cs` (puts one on; the "Windows" switch on the theme page follows Windows' mode
+  `SystemUsesLightTheme`, like its own flyouts, and its accent from `Explorer\Accent\AccentPalette`: light2 on dark,
+  dark1 on light; live via `SystemEvents.UserPreferenceChanged`), `Ui/Palette.cs` (brushes for the drawn slider and
+  meter). Settings > General > Theme opens the theme page. **Theme brushes are only taken by reference**: `DynamicResource` in Theme.xaml,
+  `SetResourceReference` / `.Themed(...)` in code, never `(Brush)FindResource`: WPF freezes what Application resources
+  hold (all of Theme.xaml's brushes were frozen before the first window, 2026-12-14), so a theme change replaces the
+  brushes, and a brush taken by value keeps the old colour. Templates hold no colours: fades animate the opacity of a
+  layer painted with a theme brush.
 - `Ui/Flyout.cs` (popup, placement, 30 fps meter timer only while visible), `Ui/MixerPage.cs`, `Ui/SettingsPage.cs`,
   `Ui/ChannelRow.cs` (one row), `Ui/VolumeSlider.cs`, `Ui/LevelMeter.cs`, `Ui/TrayMenu.cs`, `TrayController.cs`.
 - `tools/Install-Sonus.ps1`: publish to `dist\` (portable: data in `dist\data`: settings.json, icon cache, log.txt),
@@ -86,8 +95,9 @@ accent (Theme.xaml).
 
 ## Developer aids (`Sonus.exe ...`, nothing is saved)
 `--render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N]` (N extra rows to
-see a long list) `[--scroll-end]`, `--render-traymenu <png>`,
-`--render-icons <dir>`, `--dump <file> [seconds]` (devices with form factor and icon, apps, volumes, peaks, recording sessions),
+see a long list) `[--scroll-end] [--theme-page] [--theme id] [--accent #hex] [--windows-theme light|dark]
+[--switch-theme id]` (the last builds it in one theme, then switches while open), `--render-traymenu <png>`,
+`--render-icons <dir> [--theme id] [--accent #hex] [--windows-theme light|dark]`, `--dump <file> [seconds]` (devices with form factor and icon, apps, volumes, peaks, recording sessions),
 `--sessions <file> [seconds]` (every session's ids, state, peak, how often it equals the device meter, then a timeline of
 every sample: device, MeterGain, each session's peak, volume and its process's own peak; read-only; replay it offline to
 tune; `--dump` and `--sessions` run the process meters as the open flyout does), `--meter-test <key> <file>` (changes

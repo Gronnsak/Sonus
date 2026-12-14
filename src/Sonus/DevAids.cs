@@ -12,6 +12,7 @@ namespace Sonus;
 /// Developer aids, run instead of the tray app. None of them saves settings.
 ///   --render-icons <dir>                          tray icon states as PNGs
 ///   --render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N] [--scroll-end]
+///                   [--theme-page] [--theme id] [--accent #hex] [--windows-theme light|dark]   (also for --render-icons)
 ///                                                 the flyout with live data, drawn off-screen
 ///   --render-traymenu <png>                       the right-click menu
 ///   --dump <file> [seconds]                       devices, apps, volumes and peak levels as text
@@ -29,7 +30,7 @@ public static class DevAids
             return i >= 0 && i + offset < args.Length ? args[i + offset] : null;
         }
 
-        if (Arg("--render-icons") is { } iconDir) { TrayIconRenderer.RenderPreviews(iconDir); return true; }
+        if (Arg("--render-icons") is { } iconDir) { ApplyPreviewTheme(PreviewSettings(args), args); TrayIconRenderer.RenderPreviews(iconDir); return true; }
         if (Arg("--render-flyout") is { } flyoutPng) { RenderFlyout(app, flyoutPng, Arg("--render-flyout", 2) ?? "mixer", args); return true; }
         if (Arg("--render-traymenu") is { } menuPng) { RenderMenu(menuPng); return true; }
         if (Arg("--dump") is { } dumpFile) { Dump(dumpFile, double.TryParse(Arg("--dump", 2), out double s) ? s : 3); return true; }
@@ -37,6 +38,19 @@ public static class DevAids
         if (Arg("--meter-test") is { } key && Arg("--meter-test", 2) is { } testFile) { MeterTest(key, testFile); return true; }
         if (Arg("--duck-test") is { } duckKey && Arg("--duck-test", 2) is { } duckFile) { DuckTest(duckKey, duckFile); return true; }
         return false;
+    }
+
+    /// --theme id, --accent #hex (PreviewSettings), or --windows-theme light|dark: Windows' look in that mode with
+    /// Windows' accent, whatever Windows is set to.
+    static void ApplyPreviewTheme(AppSettings s, string[] args)
+    {
+        if (Arg(args, "--windows-theme") is { } mode)
+        {
+            var (light2, dark1) = Ui.WindowsTheme.Accent();
+            Ui.ThemeManager.Apply(Ui.Themes.Windows(mode == "light", light2, dark1));
+        }
+        else Ui.ThemeManager.Apply(s);
+        TrayIconRenderer.Style = TrayStyle.For(Ui.ThemeManager.Current);
     }
 
     static string? Arg(string[] args, string name)
@@ -48,6 +62,9 @@ public static class DevAids
     static AppSettings PreviewSettings(string[] args)
     {
         var s = AppSettings.Load();
+        if (Arg(args, "--theme") is { } theme) s = s with { ThemeId = theme, ThemeAccent = null, ThemeWindows = false };
+        if (Arg(args, "--accent") is { } accent) s = s with { ThemeAccent = accent };
+        if (Arg(args, "--windows-theme") is not null) s = s with { ThemeWindows = true };
         int i = Array.IndexOf(args, "--hide");
         if (i >= 0 && i + 1 < args.Length)
             foreach (var key in args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries))
@@ -58,6 +75,7 @@ public static class DevAids
     static void RenderFlyout(Application app, string png, string page, string[] args)
     {
         var settings = new SettingsStore(PreviewSettings(args));
+        ApplyPreviewTheme(settings.Current, args);
         using var mixer = new AudioMixer { PreferredDeviceId = settings.Current.DeviceId };
         if (int.TryParse(Arg(args, "--sample-apps"), out int extra)) mixer.AddPreviewApps(extra);
         var f = new Ui.Flyout(mixer, settings) { IsPreview = true, ShowActivated = false };
@@ -65,6 +83,9 @@ public static class DevAids
         if (args.Contains("--show-hidden")) f.PreviewShowHidden();
         Pump(f.Dispatcher, 300);
         if (args.Contains("--sample")) f.PreviewMeters();
+        // --switch-theme id: built in one theme, then switched while open (does everything follow?)
+        if (Arg(args, "--switch-theme") is { } next) { Pump(f.Dispatcher, 300); Ui.ThemeManager.Apply(Ui.Themes.ById(next)); }
+        if (args.Contains("--theme-page")) f.PreviewThemePage();
         if (args.Contains("--scroll-end")) f.PreviewScrollEnd();
         Pump(f.Dispatcher, 300);
         Save((FrameworkElement)f.Content, png, 28);

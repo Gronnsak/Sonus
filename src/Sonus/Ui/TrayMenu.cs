@@ -27,17 +27,17 @@ public sealed class TrayMenu : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         FontFamily = (FontFamily)FindResource("UiFont");
         FontSize = 13;
-        Foreground = (Brush)FindResource("Text");
+        SetResourceReference(ForegroundProperty, "Text");
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         Content = new Border
         {
-            Background = (Brush)FindResource("Panel"), BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Margin = new Thickness(12), Width = MenuWidth,
             Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.5 },
             Child = _rows,
-        };
+        }.Themed(Border.BorderBrushProperty, "Line").Themed(Border.BackgroundProperty, "Panel");
         Deactivated += (_, _) => SafeClose();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) SafeClose(); };
         Closing += (_, _) => _closing = true;
@@ -89,8 +89,8 @@ public sealed class TrayMenu : Window
                     new TextBlock
                     {
                         Text = muted ? "" : TrayIconRenderer.VolumeGlyph(volume), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14,
-                        Foreground = (Brush)FindResource(muted ? "Warn" : "Accent"), VerticalAlignment = VerticalAlignment.Center,
-                    },
+                        VerticalAlignment = VerticalAlignment.Center,
+                    }.Themed(TextBlock.ForegroundProperty, muted ? "Warn" : "Accent"),
                     new TextBlock { Text = muted ? "Muted" : $"{volume} %", Style = (Style)FindResource("MutedText"), Margin = new Thickness(8, 0, 0, 1), VerticalAlignment = VerticalAlignment.Center },
                 },
             });
@@ -119,7 +119,7 @@ public sealed class TrayMenu : Window
     }
 
     void Separator() =>
-        _rows.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("Line"), Margin = new Thickness(8, 4, 8, 4) });
+        _rows.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4) }.Themed(Border.BackgroundProperty, "Line"));
 
     void Row(string glyph, string text, Action click, bool bold = false, FrameworkElement? right = null, bool keepOpen = false, bool enabled = true)
     {
@@ -128,8 +128,8 @@ public sealed class TrayMenu : Window
         dock.Children.Add(new TextBlock
         {
             Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14, Width = 26,
-            Foreground = (Brush)FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center,
-        });
+            VerticalAlignment = VerticalAlignment.Center,
+        }.Themed(TextBlock.ForegroundProperty, "Muted"));
         dock.Children.Add(new TextBlock
         {
             Text = text, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center,
