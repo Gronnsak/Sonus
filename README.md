@@ -71,7 +71,9 @@ with Windows, so the mixer is always there when you need it.
 
 ## Install
 
-1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) if you don't have it yet.
+1. Install the **.NET 10 Desktop Runtime** if you don't have it yet:
+   [download for Windows x64](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe). If it's missing,
+   Windows says so when you start Sonus.
 2. Download `Sonus-x.y.z.zip` from [Releases](../../releases) and unzip the `Sonus` folder to where it should stay.
 3. Run `Sonus.exe`. Its speaker appears in the tray. If Windows tucks it away behind the ^ arrow, turn it on under
    Settings > Personalization > Taskbar > Other system tray icons.
