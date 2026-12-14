@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Sonus</AssemblyName>
+    <RootNamespace>Sonus</RootNamespace>
+    <!-- Explorer / exe icon (tools\Make-AppIcon.ps1 draws it); the tray icon is drawn at runtime -->
+    <ApplicationIcon>Assets\Sonus.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,237 @@
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Sonus.Audio;
+
+namespace Sonus;
+
+/// Developer aids, run instead of the tray app. None of them saves settings.
+///   --render-icons <dir>                          tray icon states as PNGs
+///   --render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden]
+///                                                 the flyout with live data, drawn off-screen
+///   --render-traymenu <png>                       the right-click menu
+///   --dump <file> [seconds]                       devices, apps, volumes and peak levels as text
+///   --meter-test <key> <file>                     is an app's peak meter before or after its volume?
+///                                                 (sets the app to 100 % and 25 % for a moment, then restores)
+public static class DevAids
+{
+    public static bool Run(Application app, string[] args)
+    {
+        string? Arg(string name, int offset = 1)
+        {
+            int i = Array.IndexOf(args, name);
+            return i >= 0 && i + offset < args.Length ? args[i + offset] : null;
+        }
+
+        if (Arg("--render-icons") is { } iconDir) { TrayIconRenderer.RenderPreviews(iconDir); return true; }
+        if (Arg("--render-flyout") is { } flyoutPng) { RenderFlyout(app, flyoutPng, Arg("--render-flyout", 2) ?? "mixer", args); return true; }
+        if (Arg("--render-traymenu") is { } menuPng) { RenderMenu(menuPng); return true; }
+        if (Arg("--dump") is { } dumpFile) { Dump(dumpFile, double.TryParse(Arg("--dump", 2), out double s) ? s : 3); return true; }
+        if (Arg("--sessions") is { } sessionsFile) { Sessions(sessionsFile, double.TryParse(Arg("--sessions", 2), out double ss) ? ss : 4); return true; }
+        if (Arg("--meter-test") is { } key && Arg("--meter-test", 2) is { } testFile) { MeterTest(key, testFile); return true; }
+        return false;
+    }
+
+    static string? Arg(string[] args, string name)
+    {
+        int i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+
+    static AppSettings PreviewSettings(string[] args)
+    {
+        var s = AppSettings.Load();
+        int i = Array.IndexOf(args, "--hide");
+        if (i >= 0 && i + 1 < args.Length)
+            foreach (var key in args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                s = s.WithHidden(key, key, true);
+        return s;
+    }
+
+    static void RenderFlyout(Application app, string png, string page, string[] args)
+    {
+        var settings = new SettingsStore(PreviewSettings(args));
+        using var mixer = new AudioMixer { PreferredDeviceId = settings.Current.DeviceId };
+        if (int.TryParse(Arg(args, "--sample-apps"), out int extra)) mixer.AddPreviewApps(extra);
+        var f = new Ui.Flyout(mixer, settings) { IsPreview = true, ShowActivated = false };
+        f.ShowFlyout(settingsTab: page == "settings");
+        if (args.Contains("--show-hidden")) f.PreviewShowHidden();
+        Pump(f.Dispatcher, 300);
+        if (args.Contains("--sample")) f.PreviewMeters();
+        Pump(f.Dispatcher, 300);
+        Save((FrameworkElement)f.Content, png, 28);
+        f.Close();
+    }
+
+    static void RenderMenu(string png)
+    {
+        var settings = new SettingsStore(AppSettings.Load());
+        using var mixer = new AudioMixer { PreferredDeviceId = settings.Current.DeviceId };
+        using var tray = new TrayController(mixer, settings);
+        mixer.RefreshDevice();
+        var m = new Ui.TrayMenu(tray) { Left = -10000, Top = -10000, ShowActivated = false };
+        m.Show();
+        Pump(m.Dispatcher, 200);
+        Save((FrameworkElement)m.Content, png, 24);
+        m.Close();
+    }
+
+    static void Pump(Dispatcher d, int ms)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(ms);
+        while (DateTime.UtcNow < until) d.Invoke(() => Thread.Sleep(10), DispatcherPriority.Background);
+        d.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    static void Save(FrameworkElement root, string png, int margin)
+    {
+        int w = (int)root.ActualWidth + margin, h = (int)root.ActualHeight + margin;
+        var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        var bg = new DrawingVisual();
+        using (var dc = bg.RenderOpen()) dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1C, 0x1B, 0x19)), null, new Rect(0, 0, w, h));
+        bmp.Render(bg);
+        bmp.Render(root);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(png))!);
+        using var fs = File.Create(png);
+        enc.Save(fs);
+    }
+
+    static void Dump(string file, double seconds)
+    {
+        var sb = new StringBuilder();
+        var settings = AppSettings.Load();
+        using var mixer = new AudioMixer { PreferredDeviceId = settings.DeviceId };
+        sb.AppendLine("Output devices:");
+        foreach (var d in mixer.ListDevices()) sb.AppendLine($"  {(d.IsDefault ? "*" : " ")} {d.Name}  |  {d.FullName}  |  form factor {d.FormFactor}, icon {d.IconPath}");
+        var dev = mixer.Device;
+        sb.AppendLine(dev is null ? "Showing: none" : $"Showing: {dev.Name} ({dev.FullName})  volume {dev.Volume * 100:0} %  muted {dev.Muted}");
+        sb.AppendLine($"Apps ({mixer.Apps.Count}):");
+        foreach (var a in mixer.Apps)
+            sb.AppendLine($"  {a.Key,-22} \"{a.Name}\"  sessions={a.Sessions.Count} active={a.IsActive} volume={a.Volume * 100:0} muted={a.Muted} hidden={settings.IsHidden(a.Key)}  {a.App.ExePath}");
+
+        var maxApp = mixer.Apps.ToDictionary(a => a.Key, _ => 0f);
+        var maxLate = mixer.Apps.ToDictionary(a => a.Key, _ => 0f);      // after the first second (mirror check settled)
+        var settled = DateTime.UtcNow.AddSeconds(1);
+        var maxRaw = mixer.Apps.ToDictionary(a => a.Key, _ => 0f);
+        float maxDev = 0;
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        mixer.MeterProcesses = true;        // as while the mixer is open
+        var nextRefresh = DateTime.UtcNow.AddSeconds(1);
+        while (DateTime.UtcNow < until)
+        {
+            if (DateTime.UtcNow > nextRefresh) { mixer.RefreshSessions(); nextRefresh = DateTime.UtcNow.AddSeconds(1); }
+            mixer.SampleMeters(0.02);
+            maxDev = Math.Max(maxDev, dev?.Peak ?? 0);
+            foreach (var a in mixer.Apps)
+            {
+                // Apps can appear during the run (sessions are re-read every second)
+                maxApp[a.Key] = Math.Max(maxApp.GetValueOrDefault(a.Key), a.Peak);
+                maxLate[a.Key] = Math.Max(maxLate.GetValueOrDefault(a.Key), DateTime.UtcNow > settled ? a.Peak : 0);
+                maxRaw[a.Key] = Math.Max(maxRaw.GetValueOrDefault(a.Key), a.RawPeak);
+            }
+            Thread.Sleep(20);
+        }
+        sb.AppendLine($"Max peak over {seconds:0.#} s:  device {maxDev:0.0000}");
+        foreach (var a in mixer.Apps)
+            sb.AppendLine($"  {a.Key,-22} shown {maxApp.GetValueOrDefault(a.Key):0.0000} (after 1 s: {maxLate.GetValueOrDefault(a.Key):0.0000})  raw {maxRaw.GetValueOrDefault(a.Key):0.0000}  sessions recording the mix: {a.Sessions.Count(s => s.MirrorsMix)}/{a.Sessions.Count}");
+
+        // The process meters on their own (the process is idle otherwise)
+        var cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+        Thread.Sleep(3000);
+        cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpu;
+        sb.AppendLine($"Process meters ({mixer.ProcessMeters.Count()} running): {cpu.TotalMilliseconds / 30:0.00} % of one core for the whole otherwise idle process");
+
+        // What the hidden tray timer does every second
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 100; i++) { mixer.RefreshDevice(); mixer.RefreshSessions(); mixer.SampleMeters(); }
+        sb.AppendLine($"Hidden tick (device + sessions + one meter sample): {watch.Elapsed.TotalMilliseconds / 100:0.00} ms");
+
+        mixer.RefreshSessions();     // a second read must find the same sessions (RCW bookkeeping)
+        sb.AppendLine($"Second read: {mixer.Apps.Count} apps: {string.Join(", ", mixer.Apps.Select(a => a.Key))}");
+        File.WriteAllText(file, sb.ToString());
+    }
+
+    /// Read-only: every session's details, its loudest peak over a few seconds, and how often its peak equals the
+    /// device's (a session that captures the mix tracks the device meter).
+    static void Sessions(string file, double seconds)
+    {
+        var sb = new StringBuilder();
+        using var mixer = new AudioMixer { PreferredDeviceId = AppSettings.Load().DeviceId };
+        var dev = mixer.Device;
+        var list = mixer.AllSessions.ToList();
+        var max = list.ToDictionary(s => s, _ => 0f);
+        var same = list.ToDictionary(s => s, _ => 0);
+        var sounding = list.ToDictionary(s => s, _ => 0);
+        var alone = list.ToDictionary(s => s, _ => 0);     // sounding while no other non-mirror session sounds
+        int samples = 0, loud = 0;
+        var timeline = new List<string>();
+        float devMax = 0;
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        mixer.MeterProcesses = true;        // as while the mixer is open
+        var nextRefresh = DateTime.UtcNow.AddSeconds(1);
+        while (DateTime.UtcNow < until)
+        {
+            if (DateTime.UtcNow > nextRefresh) { mixer.RefreshSessions(); nextRefresh = DateTime.UtcNow.AddSeconds(1); }
+            mixer.SampleMeters(0.02);
+            float d = dev?.Peak ?? 0;
+            devMax = Math.Max(devMax, d);
+            samples++;
+            if (d > 0.01) loud++;
+            foreach (var s in list)
+            {
+                float p = s.LastPeak;
+                max[s] = Math.Max(max[s], p);
+                if (d > 0.01 && Math.Abs(p - d) < 0.002) same[s]++;
+                if (p > 0.01)
+                {
+                    sounding[s]++;
+                    if (!list.Any(o => o != s && !o.MirrorsMix && o.LastPeak > 0.01)) alone[s]++;
+                }
+            }
+            if (samples % 1 == 0)
+                timeline.Add($"dev {d:0.000} gain {mixer.MeterGain:0.00} | " + string.Join("  ", list.Where(s => s.LastPeak > 0.001).Select(s => $"{s.App.Key}/{s.Pid}{(s.MirrorsMix ? $"(rec, own {s.ProcessPeak:0.000})" : "")} {s.LastPeak:0.000} v{s.Volume:0.000}")));
+            Thread.Sleep(20);
+        }
+        sb.AppendLine($"Device {dev?.Name}: max peak {devMax:0.0000}, {samples} samples, {loud} with sound; {dev?.DescribeVolume()}");
+        foreach (var s in list.OrderBy(s => s.App.Key))
+            sb.AppendLine($"  {s.Describe()}\n      max peak {max[s]:0.0000}, equal to the device in {same[s]}/{loud} samples, sound in {sounding[s]}, of those alone {alone[s]}\n");
+        // Timeline: one line per 0.2 s, device and every sounding session (who plays when)
+        sb.AppendLine("Process meters: " + string.Join(", ", mixer.ProcessMeters.Select(m => $"pid {m.Pid} started={m.Started} {m.Error}")));
+        sb.AppendLine("Timeline (every 5th sample, 0.1 s):");
+        foreach (var line in timeline) sb.AppendLine("  " + line);
+        File.WriteAllText(file, sb.ToString());
+    }
+
+    static void MeterTest(string key, string file)
+    {
+        var sb = new StringBuilder();
+        using var mixer = new AudioMixer { PreferredDeviceId = AppSettings.Load().DeviceId };
+        var app = mixer.Apps.FirstOrDefault(a => a.Key == key);
+        if (app is null) { File.WriteAllText(file, $"No app '{key}' on {mixer.Device?.Name}. Apps: {string.Join(", ", mixer.Apps.Select(a => a.Key))}"); return; }
+        float original = app.Volume;
+        float Sample(float volume)
+        {
+            app.SetVolume(volume);
+            Thread.Sleep(300);
+            float max = 0;
+            var until = DateTime.UtcNow.AddSeconds(1.5);
+            while (DateTime.UtcNow < until) { max = Math.Max(max, app.RawPeak); Thread.Sleep(15); }
+            return max;
+        }
+        try
+        {
+            float full = Sample(1f), quarter = Sample(0.25f);
+            sb.AppendLine($"{app.Name}: raw session peak at 100 % = {full:0.00000}, at 25 % = {quarter:0.00000}, ratio {(full > 0 ? quarter / full : 0):0.000}");
+            sb.AppendLine("ratio ~1.0 = meter is before the app volume (scale it); ~0.25 = after (use as is)");
+        }
+        finally { app.SetVolume(original); }
+        sb.AppendLine($"restored to {original * 100:0} %");
+        File.WriteAllText(file, sb.ToString());
+    }
+}
