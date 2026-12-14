@@ -2,8 +2,9 @@
 
 A Windows tray volume mixer that replaces EarTrumpet. Left-click the tray icon: a flyout above the taskbar with the
 output device (master volume, mute, live level) and one row per app (volume, mute, live level, hide). Settings tab:
-output device, which apps show in the mixer, push to talk, theme, start with Windows. Default look: warm dark beige
-with a green accent (Theme.xaml); other themes and a Windows 11 look in Settings > Theme.
+output device, then General: pages for apps in the mixer, push to talk (with apps to exclude) and theme, start with
+Windows. Default look: warm dark beige with a green accent (Theme.xaml); other themes and a Windows 11 look in
+Settings > Theme.
 
 ## Layout
 - `Sonus.slnx`, `src/Sonus/` (WPF + WinForms NotifyIcon, .NET 10, no NuGet packages). Build: `dotnet build Sonus.slnx`.
@@ -19,19 +20,24 @@ with a green accent (Theme.xaml); other themes and a Windows 11 look in Settings
   recorder sessions while the flyout is open.
 - `Audio/Ducker.cs` + `Input/KeyWatch.cs`: push to talk. While the hotkey chosen in Settings is held, every app's
   session volume fades to 25 % of itself (S-curve in dB: down 150 ms, back up 500 ms), master volume and sliders
-  untouched. Off by default, no key until one is chosen. KeyWatch is a WH_KEYBOARD_LL hook on its own thread: sees
-  key-down and key-up without taking the key (the push-to-talk program's own RegisterHotKey keeps working). `lowered.json` in the data folder holds the volumes to put back while
-  lowered; the next start puts them back if Sonus was stopped in the middle (Windows remembers an app's volume).
+  untouched. Off by default, no key until one is chosen. Apps checked under Exclude apps (`DuckExclude`) keep their
+  volume; changed while lowered, they follow at once (`AudioMixer.SetDuckExcluded`). KeyWatch is a WH_KEYBOARD_LL hook
+  on its own thread: sees key-down and key-up without taking the key (the push-to-talk program's own RegisterHotKey
+  keeps working). `lowered.json` in the data folder holds the volumes to put back while lowered; the next start puts
+  them back if Sonus was stopped in the middle (Windows remembers an app's volume).
 - Themes: `Ui/Themes.cs` (Sonus = default, Graphite, Midnight, Paper; ten accents; Windows 11 light/dark),
   `Ui/ThemeManager.cs` (puts one on; the "Windows" switch on the theme page follows Windows' mode
   `SystemUsesLightTheme`, like its own flyouts, and its accent from `Explorer\Accent\AccentPalette`: light2 on dark,
   dark1 on light; live via `SystemEvents.UserPreferenceChanged`), `Ui/Palette.cs` (brushes for the drawn slider and
-  meter). Settings > General > Theme opens the theme page. **Theme brushes are only taken by reference**: `DynamicResource` in Theme.xaml,
-  `SetResourceReference` / `.Themed(...)` in code, never `(Brush)FindResource`: WPF freezes what Application resources
-  hold (all of Theme.xaml's brushes were frozen before the first window, 2026-12-14), so a theme change replaces the
-  brushes, and a brush taken by value keeps the old colour. Templates hold no colours: fades animate the opacity of a
-  layer painted with a theme brush.
-- `Ui/Flyout.cs` (popup, placement, 30 fps meter timer only while visible), `Ui/MixerPage.cs`, `Ui/SettingsPage.cs`,
+  meter). Settings > General > Theme opens the theme page. **Theme brushes are only taken by reference**:
+  `DynamicResource` in Theme.xaml, `SetResourceReference` / `.Themed(...)` in code, never `(Brush)FindResource`: WPF
+  freezes what Application resources hold (all of Theme.xaml's brushes were frozen before the first window,
+  2026-12-14), so a theme change replaces the brushes, and a brush taken by value keeps the old colour. Templates hold
+  no colours: fades animate the opacity of a layer painted with a theme brush.
+- `Ui/SettingsPage.cs`: the settings and their pages (`View`: Apps, Push, Exclude, Theme; a chevron row opens one,
+  Back returns; the flyout opens on the settings themselves). Switches for on/off, checkboxes (style `Check`) where
+  several apps are picked.
+- `Ui/Flyout.cs` (popup, placement, 30 fps meter timer only while visible), `Ui/MixerPage.cs`,
   `Ui/ChannelRow.cs` (one row), `Ui/VolumeSlider.cs`, `Ui/LevelMeter.cs`, `Ui/TrayMenu.cs`, `TrayController.cs`.
 - `tools/Install-Sonus.ps1`: publish to `dist\` (portable: data in `dist\data`: settings.json, icon cache, log.txt),
   stopping a running copy first.
@@ -76,7 +82,8 @@ with a green accent (Theme.xaml); other themes and a Windows 11 look in Settings
 - Push to talk (`--duck-test` on a silent player, 2026-12-15): -12 dB reached after ~165 ms, back after ~520 ms, a
   press halfway up turns around smoothly, volume back to exactly 1.0000, `lowered.json` deleted. Session volume reads
   back exactly what was set (the "changed elsewhere meanwhile" check has 0.02 slack anyway). The first 20 presses of
-  a run are logged ("push to talk: <key> down / up after x s").
+  a run are logged ("push to talk: <key> down / up after x s"). Excluded (same test): stays at 1.0000 while the
+  gain is 0.25; taken in while held it drops to 0.25 at once, excluded again it is back at 1.0000 at once.
 - **GetAsyncKeyState reports a key as up while it is held when another program has it as a hotkey** (2026-12-14: a
   check with it let the sound back up 0.7 s into every press), so only the hook's key-up counts; a missed key-up ends
   at the next press of the key, or after 5 minutes (`Ducker.MaxHoldSeconds`).
@@ -95,14 +102,15 @@ with a green accent (Theme.xaml); other themes and a Windows 11 look in Settings
 
 ## Developer aids (`Sonus.exe ...`, nothing is saved)
 `--render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N]` (N extra rows to
-see a long list) `[--scroll-end] [--theme-page] [--theme id] [--accent #hex] [--windows-theme light|dark]
-[--switch-theme id]` (the last builds it in one theme, then switches while open), `--render-traymenu <png>`,
+see a long list) `[--scroll-end] [--settings-page apps|push|exclude|theme] [--push-key vk] [--exclude key,key]
+[--theme id] [--accent #hex] [--windows-theme light|dark] [--switch-theme id]` (the last builds it in one theme, then
+switches while open), `--render-traymenu <png>`,
 `--render-icons <dir> [--theme id] [--accent #hex] [--windows-theme light|dark]`, `--dump <file> [seconds]` (devices with form factor and icon, apps, volumes, peaks, recording sessions),
 `--sessions <file> [seconds]` (every session's ids, state, peak, how often it equals the device meter, then a timeline of
 every sample: device, MeterGain, each session's peak, volume and its process's own peak; read-only; replay it offline to
 tune; `--dump` and `--sessions` run the process meters as the open flyout does), `--meter-test <key> <file>` (changes
 that app's volume for 3 s: only on a session the test owns), `--duck-test <key> <file>` (push to talk on that app only,
-key simulated, volume timeline: only on a session the test owns), `--open` (start with the flyout open).
+key simulated, volume timeline, then the same with the app excluded: only on a session the test owns), `--open` (start with the flyout open).
 
 ## Running
 `tools\Install-Sonus.ps1` publishes and updates `dist\` (it stops the running copy); start `dist\Sonus.exe` and turn on

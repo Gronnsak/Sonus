@@ -3,8 +3,15 @@ using System.Text.Json;
 
 namespace Sonus;
 
-/// An app kept out of the mixer. Name is remembered so Settings can list it while it isn't running.
-public sealed record HiddenApp(string Key, string Name);
+/// An app in a settings list (hidden from the mixer, left alone by push to talk). Name is remembered so Settings can
+/// list it while it isn't running.
+public sealed record AppRef(string Key, string Name)
+{
+    /// The list with the app in it (on) or without it.
+    public static List<AppRef> Toggle(List<AppRef> list, string key, string name, bool on) => on
+        ? list.Where(a => a.Key != key).Append(new AppRef(key, name)).ToList()
+        : list.Where(a => a.Key != key).ToList();
+}
 
 /// The current settings; Update saves them and tells the UI.
 public sealed class SettingsStore
@@ -25,7 +32,7 @@ public sealed class SettingsStore
 /// settings.json in the data folder.
 public sealed record AppSettings
 {
-    public List<HiddenApp> HiddenApps { get; init; } = new();
+    public List<AppRef> HiddenApps { get; init; } = new();
     /// Output device to show; null = follow the Windows default.
     public string? DeviceId { get; init; }
     /// Push to talk: while DuckKey is held, every app plays at DuckLevel % of its volume (Audio/Ducker).
@@ -33,6 +40,8 @@ public sealed record AppSettings
     /// Virtual-key code of the push-to-talk hotkey; 0 = none chosen yet (Settings).
     public int DuckKey { get; init; }
     public int DuckLevel { get; init; } = 25;
+    /// Apps push to talk leaves at their volume (Settings > Push to talk > Exclude apps).
+    public List<AppRef> DuckExclude { get; init; } = new();
     /// Theme (Ui/Themes): its id, and an accent picked over its own ("#RRGGBB"; null = the theme's own).
     public string ThemeId { get; init; } = Ui.Themes.DefaultId;
     public string? ThemeAccent { get; init; }
@@ -41,12 +50,9 @@ public sealed record AppSettings
 
     public bool IsHidden(string key) => HiddenApps.Any(h => h.Key == key);
 
-    public AppSettings WithHidden(string key, string name, bool hidden) => this with
-    {
-        HiddenApps = hidden
-            ? HiddenApps.Where(h => h.Key != key).Append(new HiddenApp(key, name)).ToList()
-            : HiddenApps.Where(h => h.Key != key).ToList(),
-    };
+    public AppSettings WithHidden(string key, string name, bool hidden) => this with { HiddenApps = AppRef.Toggle(HiddenApps, key, name, hidden) };
+
+    public bool IsDuckExcluded(string key) => DuckExclude.Any(a => a.Key == key);
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

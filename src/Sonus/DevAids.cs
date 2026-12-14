@@ -12,14 +12,16 @@ namespace Sonus;
 /// Developer aids, run instead of the tray app. None of them saves settings.
 ///   --render-icons <dir>                          tray icon states as PNGs
 ///   --render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N] [--scroll-end]
-///                   [--theme-page] [--theme id] [--accent #hex] [--windows-theme light|dark]   (also for --render-icons)
+///                   [--settings-page apps|push|exclude|theme] [--push-key vk] [--exclude key,key]
+///                   [--theme id] [--accent #hex] [--windows-theme light|dark]   (also for --render-icons)
 ///                                                 the flyout with live data, drawn off-screen
 ///   --render-traymenu <png>                       the right-click menu
 ///   --dump <file> [seconds]                       devices, apps, volumes and peak levels as text
 ///   --meter-test <key> <file>                     is an app's peak meter before or after its volume?
 ///                                                 (sets the app to 100 % and 25 % for a moment, then restores)
 ///   --duck-test <key> <file>                      push to talk on one app only, with the key simulated: its volume
-///                                                 over time (down, up, down again halfway up), then restored
+///                                                 over time (down, up, down again halfway up, then excluded:
+///                                                 stays, taken in and out while held), then restored
 public static class DevAids
 {
     public static bool Run(Application app, string[] args)
@@ -65,6 +67,10 @@ public static class DevAids
         if (Arg(args, "--theme") is { } theme) s = s with { ThemeId = theme, ThemeAccent = null, ThemeWindows = false };
         if (Arg(args, "--accent") is { } accent) s = s with { ThemeAccent = accent };
         if (Arg(args, "--windows-theme") is not null) s = s with { ThemeWindows = true };
+        if (int.TryParse(Arg(args, "--push-key"), out int vk)) s = s with { DuckEnabled = true, DuckKey = vk };
+        if (Arg(args, "--exclude") is { } exclude)
+            foreach (var key in exclude.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                s = s with { DuckExclude = AppRef.Toggle(s.DuckExclude, key, key, true) };
         int i = Array.IndexOf(args, "--hide");
         if (i >= 0 && i + 1 < args.Length)
             foreach (var key in args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries))
@@ -85,7 +91,7 @@ public static class DevAids
         if (args.Contains("--sample")) f.PreviewMeters();
         // --switch-theme id: built in one theme, then switched while open (does everything follow?)
         if (Arg(args, "--switch-theme") is { } next) { Pump(f.Dispatcher, 300); Ui.ThemeManager.Apply(Ui.Themes.ById(next)); }
-        if (args.Contains("--theme-page")) f.PreviewThemePage();
+        if (Arg(args, "--settings-page") is { } settingsPage) f.PreviewSettingsPage(settingsPage);
         if (args.Contains("--scroll-end")) f.PreviewScrollEnd();
         Pump(f.Dispatcher, 300);
         Save((FrameworkElement)f.Content, png, 28);
@@ -266,6 +272,13 @@ public static class DevAids
             ducker.SetHeld(false); RunFor(200, "key up");
             ducker.SetHeld(true); RunFor(300, "key down again halfway up");
             ducker.SetHeld(false); RunFor(700, "key up");
+            // Exclude apps: an excluded app stays; taken in or out while lowered, it follows at once
+            mixer.SetDuckExcluded([key]);
+            ducker.SetHeld(true); RunFor(400, "key down, app excluded");
+            mixer.SetDuckExcluded([]); RunFor(200, "exclusion removed while held");
+            mixer.SetDuckExcluded([key]); RunFor(200, "excluded again while held");
+            ducker.SetHeld(false); RunFor(600, "key up");
+            mixer.SetDuckExcluded([]);
             sample.Stop();
         }
         finally { ducker.Dispose(); }

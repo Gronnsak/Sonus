@@ -446,13 +446,24 @@ public sealed class AudioMixer : IDisposable
     /// Developer aid (--duck-test): lower only this app.
     internal string? DuckOnly { get; set; }
 
-    bool Ducks(Session s) => DuckOnly is null || s.App.Key == DuckOnly;
+    /// Apps (keys) push to talk leaves at their volume (Settings > Push to talk > Exclude apps).
+    HashSet<string> _duckExcluded = new();
+
+    public void SetDuckExcluded(IEnumerable<string> keys)
+    {
+        var next = keys.ToHashSet();
+        if (next.SetEquals(_duckExcluded)) return;
+        _duckExcluded = next;
+        if (DuckGain < 1f) SetDuck(DuckGain);                  // while lowered: an app taken out comes back up now
+    }
+
+    bool Ducks(Session s) => (DuckOnly is null || s.App.Key == DuckOnly) && !_duckExcluded.Contains(s.App.Key);
 
     public void SetDuck(float gain)
     {
         DuckGain = Math.Clamp(gain, 0f, 1f);
-        foreach (var s in _sessions.Values)
-            if (Ducks(s)) s.Duck(DuckGain);
+        // Duck(1) on a session that isn't lowered does nothing; on one that is (just excluded) it puts its volume back
+        foreach (var s in _sessions.Values) s.Duck(Ducks(s) ? DuckGain : 1);
         SaveLowered();
     }
 

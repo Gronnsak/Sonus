@@ -163,7 +163,7 @@ public sealed class Flyout : Window
     public void ShowFlyout(bool settingsTab = false)
     {
         ThemeManager.FollowWindows();
-        _settingsPage.LeaveTheme();
+        _settingsPage.LeaveSubpage();
         _mixer.RefreshDevice();
         _mixer.RefreshSessions();
         _mixerPage.ResetShowHidden();
@@ -287,8 +287,8 @@ public sealed class Flyout : Window
 
     /// Developer aids for pictures: sample meter levels; hidden apps shown.
     public void PreviewMeters() => _mixerPage.PreviewMeters();
-    /// Developer aid (--theme-page).
-    public void PreviewThemePage() => _settingsPage.ShowTheme(true);
+    /// Developer aid (--settings-page apps|push|exclude|theme).
+    public void PreviewSettingsPage(string page) => _settingsPage.Show(Enum.Parse<SettingsPage.View>(page, ignoreCase: true));
 
     /// Developer aid (--scroll-end): the end of the settings page.
     public void PreviewScrollEnd() => _settingsScroll.ScrollToEnd();

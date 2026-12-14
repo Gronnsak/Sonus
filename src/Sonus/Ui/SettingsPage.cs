@@ -7,7 +7,8 @@ using Sonus.Input;
 
 namespace Sonus.Ui;
 
-/// Settings tab: which output device to show, which apps show in the mixer, push to talk, start with Windows.
+/// Settings tab: which output device to show, then General with its own pages (apps in the mixer, push to talk and
+/// its excluded apps, theme), start with Windows and links out.
 public sealed class SettingsPage : StackPanel
 {
     readonly AudioMixer _mixer;
@@ -22,13 +23,40 @@ public sealed class SettingsPage : StackPanel
         Margin = new Thickness(4, 0, 6, 4);
     }
 
+    /// The settings themselves, or one of their pages (a row with a chevron opens it, Back returns).
+    public enum View { Main, Apps, Push, Exclude, Theme }
+
+    View _view;
+
     /// Rebuilds the page from the current devices, apps and settings.
     public void Rebuild()
     {
         _capture?.Dispose();
         _capture = null;
         Children.Clear();
-        if (_themePage) { BuildTheme(); return; }
+        switch (_view)
+        {
+            case View.Apps: BuildApps(); break;
+            case View.Push: BuildPush(); break;
+            case View.Exclude: BuildExclude(); break;
+            case View.Theme: BuildTheme(); break;
+            default: BuildMain(); break;
+        }
+    }
+
+    /// Opens a page (or the settings themselves) at its top.
+    public void Show(View view)
+    {
+        _view = view;
+        Rebuild();
+        (Parent as ScrollViewer)?.ScrollToTop();
+    }
+
+    /// Back to the settings themselves next time the page is built (the flyout opens).
+    public void LeaveSubpage() => _view = View.Main;
+
+    void BuildMain()
+    {
         var s = _settings.Current;
 
         // ---- output device
@@ -37,7 +65,7 @@ public sealed class SettingsPage : StackPanel
         // One row per device (any number of them, any name length), the picked one with a check mark
         var devices = _mixer.ListDevices();
         string? defaultName = devices.FirstOrDefault(d => d.IsDefault)?.Name;
-        Children.Add(DeviceRow("\uE895", "Windows default", defaultName is null ? null : $"Now {defaultName}", null,
+        Children.Add(DeviceRow("", "Windows default", defaultName is null ? null : $"Now {defaultName}", null,
             s.DeviceId is null, () => _pickDevice(null)));
         foreach (var d in devices)
         {
@@ -47,33 +75,53 @@ public sealed class SettingsPage : StackPanel
         if (s.DeviceId is not null && devices.All(d => d.Id != s.DeviceId))
             Hint("The picked device isn't connected, so the Windows default shows for now.");
 
-        // ---- apps
+        // ---- general
+        Section("GENERAL");
+        Children.Add(LinkRow(Glyph(""), "Apps in the mixer", () => Show(View.Apps), AppsNote(s), inside: true));
+        Children.Add(LinkRow(Glyph(""), "Push to talk", () => Show(View.Push), PushNote(s), inside: true));
+        Children.Add(LinkRow(Glyph(""), "Theme", () => Show(View.Theme), ThemeNote(s), inside: true));
+        bool dev = Autostart.IsDevelopmentBuild;
+        Children.Add(SwitchRow(Glyph("\uE7E8"), "Start with Windows", dev ? "Install first (tools\\Install-Sonus.ps1)" : null,
+            Autostart.IsEnabled, on =>
+            {
+                try { Autostart.Set(on); }
+                catch (Exception ex) { Log.Write($"autostart: {ex.Message}"); }
+                Dispatcher.BeginInvoke(Rebuild);
+            }, enabled: !dev));
+        Children.Add(LinkRow(Glyph("\uE7F5"), "Windows sound settings", () => Open("ms-settings:sound")));
+        Children.Add(LinkRow(Glyph("\uE8B7"), "Open the data folder", () => Open(AppPaths.DataRoot)));
+    }
+
+    static string AppsNote(AppSettings s) => s.HiddenApps.Count == 0 ? "All shown" : $"{s.HiddenApps.Count} hidden";
+
+    static string PushNote(AppSettings s) =>
+        !s.DuckEnabled ? "Off" : s.DuckKey > 0 ? $"On · {KeyWatch.KeyName(s.DuckKey)}" : "On · no key chosen yet";
+
+    static string ExcludeNote(AppSettings s) =>
+        s.DuckExclude.Count == 0 ? "None: every app fades" : string.Join(", ", s.DuckExclude.Select(a => a.Name).Order(AudioMixer.NameOrder));
+
+    /// Apps page: a switch per app, off = hidden from the mixer.
+    void BuildApps()
+    {
+        var s = _settings.Current;
+        BackRow(View.Main);
         Section("APPS IN THE MIXER");
         Hint("Turn an app off to hide it. Its sound is not changed. \"Hidden\" in the mixer shows them again for a moment.");
-        var present = _mixer.Apps.ToDictionary(a => a.Key);
-        var keys = present.Keys.Union(s.HiddenApps.Select(h => h.Key)).ToList();
-        if (keys.Count == 0) Hint("No apps yet: they show up once they play sound.");
-        var rows = keys
-            .Select(k => (Key: k, App: present.GetValueOrDefault(k), Name: present.GetValueOrDefault(k)?.Name ?? s.HiddenApps.First(h => h.Key == k).Name))
-            .OrderBy(r => r.App?.App.IsSystem == true)
-            .ThenBy(r => r.Name, AudioMixer.NameOrder);
-        var list = new StackPanel();
-        foreach (var r in rows)
-        {
-            bool hidden = s.IsHidden(r.Key);
-            var icon = r.App?.App.IsSystem == true || r.Key == AppInfo.SystemKey
-                ? AppIcons.Image(null, 22, "")
-                : AppIcons.Image(AppIcons.For(r.Key, r.App?.App.ExePath), 22);
-            string? note = r.App is null ? "Not running" : null;
-            string key = r.Key, name = r.Name;
-            list.Children.Add(SwitchRow(icon, name, note, !hidden, on => _settings.Update(x => x.WithHidden(key, name, !on))));
-        }
-        Children.Add(list);         // the whole page scrolls (Flyout)
+        var apps = KnownApps(s.HiddenApps);
+        if (apps.Count == 0) Hint("No apps yet: they show up once they play sound.");
+        foreach (var (key, name, app) in apps)
+            Children.Add(SwitchRow(AppIcon(key, app), name, app is null ? "Not running" : null, !s.IsHidden(key),
+                on => _settings.Update(x => x.WithHidden(key, name, !on))));
+    }
 
-        // ---- push to talk
+    /// Push to talk page: on/off, the key, how far apps go down, and the apps it leaves alone.
+    void BuildPush()
+    {
+        var s = _settings.Current;
+        BackRow(View.Main);
         Section("PUSH TO TALK");
-        Hint("While the key is held, every app fades down, and back up when you let go. Sonus only listens: the key still works in other apps.");
-        Children.Add(SwitchRow(Glyph("\uE720"), "Lower the sound while the key is held", null, s.DuckEnabled,
+        Hint("While the key is held, apps fade down, and back up when you let go. Sonus only listens: the key still works in other apps.");
+        Children.Add(SwitchRow(Glyph(""), "Lower the sound while the key is held", null, s.DuckEnabled,
             on => _settings.Update(x => x with { DuckEnabled = on })));
         var keyButton = new Button
         {
@@ -81,7 +129,7 @@ public sealed class SettingsPage : StackPanel
             MinWidth = 64, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0), Focusable = false,
         };
         keyButton.Click += (_, _) => CaptureKey(keyButton);
-        var keyRow = RowShell(Glyph("\uE765"), "Key", null, keyButton);
+        var keyRow = RowShell(Glyph(""), "Key", null, keyButton);
         keyRow.MouseLeftButtonUp += (_, e) => { if (!(e.OriginalSource is DependencyObject o && IsInside(o, keyButton))) CaptureKey(keyButton); };
         var level = new TextBlock
         {
@@ -100,42 +148,53 @@ public sealed class SettingsPage : StackPanel
         var levelRight = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
         levelRight.Children.Add(slider);
         levelRight.Children.Add(level);
-        var levelRow = RowShell(Glyph("\uE993"), "Lower apps to", "Of each app's own volume", levelRight);
+        var levelRow = RowShell(Glyph(""), "Lower apps to", "Of each app's own volume", levelRight);
         levelRow.Cursor = null;
-        foreach (var row in new[] { keyRow, levelRow })
+        var excludeRow = LinkRow(Glyph(""), "Exclude apps", () => Show(View.Exclude), ExcludeNote(s), inside: true);
+        foreach (var row in new[] { keyRow, levelRow, excludeRow })
         {
             row.IsEnabled = s.DuckEnabled;
             row.Opacity = s.DuckEnabled ? 1 : 0.45;
             Children.Add(row);
         }
-
-        // ---- general
-        Section("GENERAL");
-        Children.Add(LinkRow(Glyph("\uE790"), "Theme", () => ShowTheme(true), ThemeNote(s), inside: true));
-        bool dev = Autostart.IsDevelopmentBuild;
-        Children.Add(SwitchRow(Glyph(""), "Start with Windows", dev ? "Install first (tools\\Install-Sonus.ps1)" : null,
-            Autostart.IsEnabled, on =>
-            {
-                try { Autostart.Set(on); }
-                catch (Exception ex) { Log.Write($"autostart: {ex.Message}"); }
-                Dispatcher.BeginInvoke(Rebuild);
-            }, enabled: !dev));
-        Children.Add(LinkRow(Glyph(""), "Windows sound settings", () => Open("ms-settings:sound")));
-        Children.Add(LinkRow(Glyph(""), "Open the data folder", () => Open(AppPaths.DataRoot)));
     }
 
-    bool _themePage;
-
-    /// Theme page (from General) or the settings themselves; Flyout shows the settings each time it opens.
-    public void ShowTheme(bool show)
+    /// Exclude page: a checkbox per app; checked = push to talk leaves it at its volume.
+    void BuildExclude()
     {
-        _themePage = show;
-        Rebuild();
-        (Parent as ScrollViewer)?.ScrollToTop();
+        var s = _settings.Current;
+        BackRow(View.Push);
+        Section("EXCLUDE FROM PUSH TO TALK");
+        Hint("Checked apps keep their volume while the key is held. The others fade down.");
+        var apps = KnownApps(s.DuckExclude);
+        if (apps.Count == 0) Hint("No apps yet: they show up once they play sound.");
+        foreach (var (key, name, app) in apps)
+            Children.Add(CheckRow(AppIcon(key, app), name, app is null ? "Not running" : null, s.IsDuckExcluded(key),
+                on => _settings.Update(x => x with { DuckExclude = AppRef.Toggle(x.DuckExclude, key, name, on) })));
     }
 
-    /// Back to the settings themselves next time the page is built (the flyout opens).
-    public void LeaveTheme() => _themePage = false;
+    /// The apps playing now and the ones a list remembers (not running), system sounds last, then by name.
+    List<(string Key, string Name, AppGroup? App)> KnownApps(List<AppRef> remembered)
+    {
+        var present = _mixer.Apps.ToDictionary(a => a.Key);
+        return present.Keys.Union(remembered.Select(a => a.Key))
+            .Select(k => (Key: k, Name: present.GetValueOrDefault(k)?.Name ?? remembered.First(a => a.Key == k).Name, App: present.GetValueOrDefault(k)))
+            .OrderBy(r => r.App?.App.IsSystem == true || r.Key == AppInfo.SystemKey)
+            .ThenBy(r => r.Name, AudioMixer.NameOrder)
+            .ToList();
+    }
+
+    static FrameworkElement AppIcon(string key, AppGroup? app) =>
+        app?.App.IsSystem == true || key == AppInfo.SystemKey
+            ? AppIcons.Image(null, 22, "\uE7F5")
+            : AppIcons.Image(AppIcons.For(key, app?.App.ExePath), 22);
+
+    void BackRow(View to)
+    {
+        var back = RowShell(Glyph(""), "Back", null, new FrameworkElement(), minHeight: 34);
+        back.MouseLeftButtonUp += (_, _) => Show(to);
+        Children.Add(back);
+    }
 
     static string KeyLabel(int vk) => vk > 0 ? KeyWatch.KeyName(vk) : "Choose";
 
@@ -152,10 +211,7 @@ public sealed class SettingsPage : StackPanel
     void BuildTheme()
     {
         var s = _settings.Current;
-        var back = RowShell(Glyph("\uE72B"), "Back", null, new FrameworkElement(), minHeight: 34);
-        back.MouseLeftButtonUp += (_, _) => ShowTheme(false);
-        Children.Add(back);
-
+        BackRow(View.Main);
         Section("THEME");
         Children.Add(SwitchRow(Glyph("\uE770"), "Windows", "Windows' look, light/dark mode and accent",
             s.ThemeWindows, on => _settings.Update(x => x with { ThemeWindows = on })));
@@ -325,14 +381,27 @@ public sealed class SettingsPage : StackPanel
     FrameworkElement SwitchRow(FrameworkElement icon, string name, string? note, bool on, Action<bool> changed, bool enabled = true)
     {
         var sw = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = on, IsEnabled = enabled, VerticalAlignment = VerticalAlignment.Center };
-        sw.Click += (_, _) => changed(sw.IsChecked == true);
-        var row = RowShell(icon, name, note, sw);
+        return ToggleRow(RowShell(icon, name, note, sw), sw, changed, enabled);
+    }
+
+    /// Checkbox, icon, name (+ muted note): for lists where several are picked. Clicking the row ticks the box.
+    FrameworkElement CheckRow(FrameworkElement icon, string name, string? note, bool on, Action<bool> changed)
+    {
+        var box = new CheckBox { Style = (Style)FindResource("Check"), IsChecked = on, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Children = { box, icon } };
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        return ToggleRow(RowShell(left, name, note, new FrameworkElement(), minHeight: 38), box, changed, enabled: true);
+    }
+
+    Border ToggleRow(Border row, CheckBox box, Action<bool> changed, bool enabled)
+    {
+        box.Click += (_, _) => changed(box.IsChecked == true);
         row.IsEnabled = enabled;
         row.MouseLeftButtonUp += (_, e) =>
         {
-            if (!enabled || e.OriginalSource is DependencyObject o && IsInside(o, sw)) return;
-            sw.IsChecked = !(sw.IsChecked == true);
-            changed(sw.IsChecked == true);
+            if (!enabled || e.OriginalSource is DependencyObject o && IsInside(o, box)) return;
+            box.IsChecked = !(box.IsChecked == true);
+            changed(box.IsChecked == true);
         };
         return row;
     }
@@ -355,7 +424,7 @@ public sealed class SettingsPage : StackPanel
     {
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) };
         text.Children.Add(new TextBlock { Text = name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (note is not null) text.Children.Add(new TextBlock { Text = note, Style = (Style)FindResource("MutedText"), FontSize = 11.5 });
+        if (note is not null) text.Children.Add(new TextBlock { Text = note, Style = (Style)FindResource("MutedText"), FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis });
         var dock = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(right, Dock.Right);
         dock.Children.Add(right);

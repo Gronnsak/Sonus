@@ -312,6 +312,36 @@
     </Style>
 
 
+    <!-- Checkbox (lists where several can be picked, e.g. Push to talk > Exclude apps): a rounded box that fills with
+         the accent and shows a check mark. Layers fade by opacity, so the template holds no colour of its own. -->
+    <Style x:Key="Check" TargetType="CheckBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid x:Name="root" Width="20" Height="20" Background="Transparent">
+                        <Border x:Name="box" CornerRadius="5" Background="{DynamicResource Raised}"
+                                BorderBrush="{DynamicResource HoverLine}" BorderThickness="1.5" />
+                        <Border x:Name="fill" CornerRadius="5" Background="{DynamicResource Accent}" Opacity="0" />
+                        <TextBlock x:Name="mark" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                   Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Opacity="0" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="fill" Property="Opacity" Value="1" />
+                            <Setter TargetName="mark" Property="Opacity" Value="1" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="root" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Accent (primary) button -->
     <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
         <Setter Property="Background" Value="{DynamicResource Accent}" />

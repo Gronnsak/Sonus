@@ -68,6 +68,7 @@ public sealed class TrayController : IDisposable
     void ConfigureDucker()
     {
         var s = Settings.Current;
+        Mixer.SetDuckExcluded(s.DuckExclude.Select(a => a.Key));
         _ducker.Configure(s.DuckEnabled, s.DuckKey, s.DuckLevel / 100f);
     }
 
