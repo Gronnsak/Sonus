@@ -13,6 +13,7 @@ public sealed class TrayController : IDisposable
     readonly NotifyIcon _icon;
     readonly DispatcherTimer _timer;
     readonly Ui.Flyout _flyout;
+    readonly Ducker _ducker;
     Ui.TrayMenu? _menu;
     IconHandle? _current;
     TrayState? _rendered;
@@ -24,6 +25,9 @@ public sealed class TrayController : IDisposable
         _flyout = new Ui.Flyout(mixer, settings);
         _flyout.LevelsChanged += UpdateIcon;
         mixer.DeviceChanged += UpdateIcon;
+        _ducker = new Ducker(mixer);
+        ConfigureDucker();
+        settings.Changed += ConfigureDucker;
 
         _icon = new NotifyIcon { Text = "Sonus", Visible = false };
         _icon.MouseUp += (_, e) =>
@@ -53,9 +57,16 @@ public sealed class TrayController : IDisposable
 
     public event EventHandler? ExitRequested;
 
+    void ConfigureDucker()
+    {
+        var s = Settings.Current;
+        _ducker.Configure(s.DuckEnabled, s.DuckKey, s.DuckLevel / 100f);
+    }
+
     public void Start()
     {
         Mixer.RefreshDevice();
+        Mixer.RestoreLoweredVolumes();
         UpdateIcon();
         _icon.Visible = true;
         _timer.Start();
@@ -117,6 +128,7 @@ public sealed class TrayController : IDisposable
 
     public void Dispose()
     {
+        _ducker.Dispose();          // volumes back before the mixer goes
         _timer.Stop();
         _flyout.HideFlyout();
         _flyout.Close();

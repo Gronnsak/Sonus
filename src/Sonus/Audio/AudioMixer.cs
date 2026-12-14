@@ -33,9 +33,36 @@ internal sealed class Session : IDisposable
         Gone = State == AudioSessionState.Expired || (!App.IsSystem && !ProcessInfo.IsAlive(Pid));
     }
 
+    /// The volume Windows plays the session at (below UserVolume while push to talk lowers it).
     public float Volume
     {
         get { try { _volume.GetMasterVolume(out float v); return v; } catch { return 0; } }
+    }
+
+    /// The volume the user set: what the mixer's slider shows, and what the session goes back to after push to talk.
+    public float UserVolume => _userVolume ?? Volume;
+
+    /// While push to talk lowers the session: the volume it goes back to (also saved in lowered.json).
+    internal float? LoweredFrom => _userVolume;
+
+    float? _userVolume;
+    float _duckGain = 1, _applied;
+
+    /// Push to talk (AudioMixer.SetDuck): plays at the user's volume x gain; gain 1 puts the user's volume back.
+    public void Duck(float gain)
+    {
+        if (gain >= 1f)
+        {
+            if (_userVolume is float back) WriteVolume(back);
+            _userVolume = null;
+            _duckGain = 1;
+            return;
+        }
+        if (_userVolume is null) _userVolume = Volume;
+        // Changed elsewhere meanwhile (Windows' mixer, the app itself): that is the user's volume now
+        else if (Math.Abs(Volume - _applied) > 0.02f) _userVolume = Volume;
+        _duckGain = gain;
+        WriteVolume(_applied = _userVolume.Value * gain);
     }
 
     public bool Muted
@@ -76,7 +103,18 @@ internal sealed class Session : IDisposable
         else if (_mirrorEvidence <= -8) MirrorsMix = false;
     }
 
-    public void SetVolume(float v) { try { _volume.SetMasterVolume(Math.Clamp(v, 0f, 1f), ref _context); } catch { } }
+    public void SetVolume(float v)
+    {
+        v = Math.Clamp(v, 0f, 1f);
+        if (_userVolume is null) WriteVolume(v);
+        else
+        {
+            _userVolume = v;                                   // moved while push to talk lowers it
+            WriteVolume(_applied = v * _duckGain);
+        }
+    }
+
+    void WriteVolume(float v) { try { _volume.SetMasterVolume(v, ref _context); } catch { } }
     public void SetMuted(bool m) { try { _volume.SetMute(m, ref _context); } catch { } }
 
     /// Everything Windows says about the session (developer aid --sessions).
@@ -117,7 +155,7 @@ public sealed class AppGroup : IVolumeChannel
     public string Name => App.Name;
     public bool IsActive => Sessions.Any(s => s.State == AudioSessionState.Active);
 
-    public float Volume => Sessions.Count > 0 ? Sessions[0].Volume : 0;
+    public float Volume => Sessions.Count > 0 ? Sessions[0].UserVolume : 0;
     public bool Muted => Sessions.Count > 0 && Sessions.All(s => s.Muted);
 
     /// The app's level in the mix, from the peaks read by AudioMixer.SampleMeters. A session meter measures before
@@ -361,6 +399,8 @@ public sealed class AudioMixer : IDisposable
                         // Mute is per app here: a new session of a muted app starts muted (a new tab, an ad), as in EarTrumpet
                         if (_groups.TryGetValue(app.Key, out var group) && group.Sessions.Count > 0 && group.Muted)
                             session.SetMuted(true);
+                        // Starts while push to talk has the sound lowered: lowered too
+                        if (DuckGain < 1f && Ducks(session)) session.Duck(DuckGain);
                     }
                     catch (Exception ex) { LogOnce($"session: {ex.GetType().Name} {ex.Message}"); }
                     finally { if (!keep) CoreAudio.Release(o); }
@@ -377,9 +417,11 @@ public sealed class AudioMixer : IDisposable
 
         foreach (var gone in _sessions.Keys.Where(k => !seen.Contains(k)).ToList())
         {
+            _sessions[gone].Duck(1);       // Windows keeps an app's volume after it quits: not the lowered one
             _sessions[gone].Dispose();
             _sessions.Remove(gone);
         }
+        SaveLowered();
         Regroup();
         UpdateProcessMeters();
     }
@@ -397,6 +439,65 @@ public sealed class AudioMixer : IDisposable
     }
     bool _meterProcesses;
     bool _sessionsFailed;
+
+    /// Push to talk (Ducker): every session plays at its own volume x this; 1 = as set.
+    public float DuckGain { get; private set; } = 1;
+
+    /// Developer aid (--duck-test): lower only this app.
+    internal string? DuckOnly { get; set; }
+
+    bool Ducks(Session s) => DuckOnly is null || s.App.Key == DuckOnly;
+
+    public void SetDuck(float gain)
+    {
+        DuckGain = Math.Clamp(gain, 0f, 1f);
+        foreach (var s in _sessions.Values)
+            if (Ducks(s)) s.Duck(DuckGain);
+        SaveLowered();
+    }
+
+    Dictionary<string, float>? _savedLowered;
+
+    /// lowered.json: the volumes push to talk will put back, while it has them lowered. If Sonus is stopped in the
+    /// middle (killed, crashed), the next start puts them back (RestoreLoweredVolumes): Windows remembers an app's
+    /// volume, so the lowered one would otherwise stay. Written when it changes, deleted when all are back.
+    void SaveLowered()
+    {
+        if (DuckGain >= 1f && _savedLowered is null) return;
+        var now = new Dictionary<string, float>();
+        foreach (var s in _sessions.Values)
+            if (s.LoweredFrom is float v) now[s.InstanceId] = v;
+        if (_savedLowered is null ? now.Count == 0
+            : _savedLowered.Count == now.Count && now.All(kv => _savedLowered.TryGetValue(kv.Key, out float o) && o == kv.Value)) return;
+        try
+        {
+            if (now.Count == 0) System.IO.File.Delete(AppPaths.Lowered);
+            else
+            {
+                System.IO.Directory.CreateDirectory(AppPaths.DataRoot);
+                System.IO.File.WriteAllText(AppPaths.Lowered, System.Text.Json.JsonSerializer.Serialize(now));
+            }
+        }
+        catch (Exception ex) { LogOnce($"lowered.json: {ex.Message}"); }
+        _savedLowered = now.Count == 0 ? null : now;
+    }
+
+    /// At start: volumes push to talk had lowered when Sonus last stopped (lowered.json) go back.
+    public int RestoreLoweredVolumes()
+    {
+        if (!System.IO.File.Exists(AppPaths.Lowered)) return 0;
+        int n = 0;
+        try
+        {
+            var saved = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, float>>(System.IO.File.ReadAllText(AppPaths.Lowered)) ?? new();
+            foreach (var s in _sessions.Values)
+                if (saved.TryGetValue(s.InstanceId, out float v)) { s.SetVolume(v); n++; }
+            System.IO.File.Delete(AppPaths.Lowered);
+            Log.Write($"push to talk: put back {n} of {saved.Count} volumes left lowered when Sonus stopped");
+        }
+        catch (Exception ex) { Log.Write($"lowered.json: {ex.Message}"); }
+        return n;
+    }
     readonly List<AppGroup> _previewApps = new();
 
     /// App names in the order people expect: case ignored, numbers by value ("App 2" before "App 10").
@@ -455,8 +556,13 @@ public sealed class AudioMixer : IDisposable
 
     void ClearSessions()
     {
-        foreach (var s in _sessions.Values) s.Dispose();
+        foreach (var s in _sessions.Values)
+        {
+            s.Duck(1);
+            s.Dispose();
+        }
         _sessions.Clear();
+        SaveLowered();
         UpdateProcessMeters();
         _groups.Clear();
         if (_apps.Count > 0)

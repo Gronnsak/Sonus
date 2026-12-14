@@ -2,8 +2,8 @@
 
 A Windows tray volume mixer that replaces EarTrumpet. Left-click the tray icon: a flyout above the taskbar with the
 output device (master volume, mute, live level) and one row per app (volume, mute, live level, hide). Settings tab:
-output device, which apps show in the mixer, start with Windows. Look: warm dark beige with a green accent
-(Theme.xaml).
+output device, which apps show in the mixer, push to talk, start with Windows. Look: warm dark beige with a green
+accent (Theme.xaml).
 
 ## Layout
 - `Sonus.slnx`, `src/Sonus/` (WPF + WinForms NotifyIcon, .NET 10, no NuGet packages). Build: `dotnet build Sonus.slnx`.
@@ -17,6 +17,11 @@ output device, which apps show in the mixer, start with Windows. Look: warm dark
   `Aliases` merge helper processes into their app (steamwebhelper -> steam, medalencoder -> medal).
 - `Audio/ProcessMeter.cs`: peak of what one process tree plays (process loopback capture on its own MTA thread), for
   recorder sessions while the flyout is open.
+- `Audio/Ducker.cs` + `Input/KeyWatch.cs`: push to talk. While the hotkey chosen in Settings is held, every app's
+  session volume fades to 25 % of itself (S-curve in dB: down 150 ms, back up 500 ms), master volume and sliders
+  untouched. Off by default, no key until one is chosen. KeyWatch is a WH_KEYBOARD_LL hook on its own thread: sees
+  key-down and key-up without taking the key (the push-to-talk program's own RegisterHotKey keeps working). `lowered.json` in the data folder holds the volumes to put back while
+  lowered; the next start puts them back if Sonus was stopped in the middle (Windows remembers an app's volume).
 - `Ui/Flyout.cs` (popup, placement, 30 fps meter timer only while visible), `Ui/MixerPage.cs`, `Ui/SettingsPage.cs`,
   `Ui/ChannelRow.cs` (one row), `Ui/VolumeSlider.cs`, `Ui/LevelMeter.cs`, `Ui/TrayMenu.cs`, `TrayController.cs`.
 - `tools/Install-Sonus.ps1`: publish to `dist\` (portable: data in `dist\data`: settings.json, icon cache, log.txt),
@@ -59,6 +64,13 @@ output device, which apps show in the mixer, start with Windows. Look: warm dark
   set on all (same as here); peaks are raw there (here x volume, see above). Session enumerator failures (Windows Audio
   restarted) make `RefreshDevice` get the device again. Their open issues: focus stealing (Sonus only activates on a
   click), missing sessions after invalidation, scroll-wheel on the tray icon needs raw input since Windows 10 1903.
+- Push to talk (`--duck-test` on a silent player, 2026-12-15): -12 dB reached after ~165 ms, back after ~520 ms, a
+  press halfway up turns around smoothly, volume back to exactly 1.0000, `lowered.json` deleted. Session volume reads
+  back exactly what was set (the "changed elsewhere meanwhile" check has 0.02 slack anyway). The first 20 presses of
+  a run are logged ("push to talk: <key> down / up after x s").
+- **GetAsyncKeyState reports a key as up while it is held when another program has it as a hotkey** (2026-12-14: a
+  check with it let the sound back up 0.7 s into every press), so only the hook's key-up counts; a missed key-up ends
+  at the next press of the key, or after 5 minutes (`Ducker.MaxHoldSeconds`).
 - CPU: ~0 % with the flyout hidden (1 s timer: tray icon, session list, one meter sample), ~4 % of one core while open
   with music playing, plus ~0.5 % for two process meters (Discord, Medal).
   The flyout shadow is a separate cached layer: on the card itself it doubled the cost.
@@ -74,12 +86,13 @@ output device, which apps show in the mixer, start with Windows. Look: warm dark
 
 ## Developer aids (`Sonus.exe ...`, nothing is saved)
 `--render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N]` (N extra rows to
-see a long list), `--render-traymenu <png>`,
+see a long list) `[--scroll-end]`, `--render-traymenu <png>`,
 `--render-icons <dir>`, `--dump <file> [seconds]` (devices with form factor and icon, apps, volumes, peaks, recording sessions),
 `--sessions <file> [seconds]` (every session's ids, state, peak, how often it equals the device meter, then a timeline of
 every sample: device, MeterGain, each session's peak, volume and its process's own peak; read-only; replay it offline to
 tune; `--dump` and `--sessions` run the process meters as the open flyout does), `--meter-test <key> <file>` (changes
-that app's volume for 3 s: only on a session the test owns), `--open` (start with the flyout open).
+that app's volume for 3 s: only on a session the test owns), `--duck-test <key> <file>` (push to talk on that app only,
+key simulated, volume timeline: only on a session the test owns), `--open` (start with the flyout open).
 
 ## Running
 `tools\Install-Sonus.ps1` publishes and updates `dist\` (it stops the running copy); start `dist\Sonus.exe` and turn on

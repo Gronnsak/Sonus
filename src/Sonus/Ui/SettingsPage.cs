@@ -3,10 +3,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Sonus.Audio;
+using Sonus.Input;
 
 namespace Sonus.Ui;
 
-/// Settings tab: which output device to show, which apps show in the mixer, start with Windows.
+/// Settings tab: which output device to show, which apps show in the mixer, push to talk, start with Windows.
 public sealed class SettingsPage : StackPanel
 {
     readonly AudioMixer _mixer;
@@ -24,6 +25,8 @@ public sealed class SettingsPage : StackPanel
     /// Rebuilds the page from the current devices, apps and settings.
     public void Rebuild()
     {
+        _capture?.Dispose();
+        _capture = null;
         Children.Clear();
         var s = _settings.Current;
 
@@ -66,6 +69,45 @@ public sealed class SettingsPage : StackPanel
         }
         Children.Add(list);         // the whole page scrolls (Flyout)
 
+        // ---- push to talk
+        Section("PUSH TO TALK");
+        Hint("While the key is held, every app fades down, and back up when you let go. Sonus only listens: the key still works in other apps.");
+        Children.Add(SwitchRow(Glyph("\uE720"), "Lower the sound while the key is held", null, s.DuckEnabled,
+            on => _settings.Update(x => x with { DuckEnabled = on })));
+        var keyButton = new Button
+        {
+            Style = (Style)FindResource("Btn"), Content = KeyLabel(s.DuckKey), Padding = new Thickness(12, 4, 12, 4),
+            MinWidth = 64, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0), Focusable = false,
+        };
+        keyButton.Click += (_, _) => CaptureKey(keyButton);
+        var keyRow = RowShell(Glyph("\uE765"), "Key", null, keyButton);
+        keyRow.MouseLeftButtonUp += (_, e) => { if (!(e.OriginalSource is DependencyObject o && IsInside(o, keyButton))) CaptureKey(keyButton); };
+        var level = new TextBlock
+        {
+            Text = $"{s.DuckLevel} %", Width = 38, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource("Muted"), FontSize = 12,
+        };
+        var slider = new VolumeSlider { Width = 116, Value = s.DuckLevel, VerticalAlignment = VerticalAlignment.Center, ToolTip = null };
+        slider.ValueChanged += v =>
+        {
+            level.Text = $"{v} %";
+            // Saved as it moves, without rebuilding the page under the mouse (Quiet)
+            Quiet = true;
+            try { _settings.Update(x => x with { DuckLevel = v }); }
+            finally { Quiet = false; }
+        };
+        var levelRight = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
+        levelRight.Children.Add(slider);
+        levelRight.Children.Add(level);
+        var levelRow = RowShell(Glyph("\uE993"), "Lower apps to", "Of each app's own volume", levelRight);
+        levelRow.Cursor = null;
+        foreach (var row in new[] { keyRow, levelRow })
+        {
+            row.IsEnabled = s.DuckEnabled;
+            row.Opacity = s.DuckEnabled ? 1 : 0.45;
+            Children.Add(row);
+        }
+
         // ---- general
         Section("GENERAL");
         bool dev = Autostart.IsDevelopmentBuild;
@@ -79,6 +121,42 @@ public sealed class SettingsPage : StackPanel
         Children.Add(LinkRow(Glyph(""), "Windows sound settings", () => Open("ms-settings:sound")));
         Children.Add(LinkRow(Glyph(""), "Open the data folder", () => Open(AppPaths.DataRoot)));
     }
+
+    /// A setting changes without the page being rebuilt (Flyout skips the rebuild): the slider being dragged stays.
+    public bool Quiet { get; private set; }
+
+    KeyWatch? _capture;
+
+    /// Click: the next key pressed anywhere becomes the push-to-talk key. Click again or Esc: keep the old one.
+    void CaptureKey(Button button)
+    {
+        string current = KeyLabel(_settings.Current.DuckKey);
+        if (_capture is not null)
+        {
+            _capture.Dispose();
+            _capture = null;
+            button.Content = current;
+            return;
+        }
+        button.Content = "Press a key";
+        void Next(int vk)
+        {
+            _capture = null;
+            if (!button.IsVisible || vk == KeyWatch.VkEscape) { button.Content = current; return; }
+            if (KeyWatch.IsTypingKey(vk))
+            {
+                // Held while typing it would lower the sound all the time: F13-F24 are free on most keyboards
+                button.Content = "Not a typing key";
+                _capture = KeyWatch.Capture(Dispatcher, Next);
+                return;
+            }
+            _settings.Update(x => x with { DuckKey = vk });
+            button.Content = KeyWatch.KeyName(vk);
+        }
+        _capture = KeyWatch.Capture(Dispatcher, Next);
+    }
+
+    static string KeyLabel(int vk) => vk > 0 ? KeyWatch.KeyName(vk) : "Choose";
 
     static void Open(string target)
     {

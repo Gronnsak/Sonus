@@ -11,12 +11,14 @@ namespace Sonus;
 
 /// Developer aids, run instead of the tray app. None of them saves settings.
 ///   --render-icons <dir>                          tray icon states as PNGs
-///   --render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden]
+///   --render-flyout <png> [mixer|settings] [--sample] [--hide key,key] [--show-hidden] [--sample-apps N] [--scroll-end]
 ///                                                 the flyout with live data, drawn off-screen
 ///   --render-traymenu <png>                       the right-click menu
 ///   --dump <file> [seconds]                       devices, apps, volumes and peak levels as text
 ///   --meter-test <key> <file>                     is an app's peak meter before or after its volume?
 ///                                                 (sets the app to 100 % and 25 % for a moment, then restores)
+///   --duck-test <key> <file>                      push to talk on one app only, with the key simulated: its volume
+///                                                 over time (down, up, down again halfway up), then restored
 public static class DevAids
 {
     public static bool Run(Application app, string[] args)
@@ -33,6 +35,7 @@ public static class DevAids
         if (Arg("--dump") is { } dumpFile) { Dump(dumpFile, double.TryParse(Arg("--dump", 2), out double s) ? s : 3); return true; }
         if (Arg("--sessions") is { } sessionsFile) { Sessions(sessionsFile, double.TryParse(Arg("--sessions", 2), out double ss) ? ss : 4); return true; }
         if (Arg("--meter-test") is { } key && Arg("--meter-test", 2) is { } testFile) { MeterTest(key, testFile); return true; }
+        if (Arg("--duck-test") is { } duckKey && Arg("--duck-test", 2) is { } duckFile) { DuckTest(duckKey, duckFile); return true; }
         return false;
     }
 
@@ -62,6 +65,7 @@ public static class DevAids
         if (args.Contains("--show-hidden")) f.PreviewShowHidden();
         Pump(f.Dispatcher, 300);
         if (args.Contains("--sample")) f.PreviewMeters();
+        if (args.Contains("--scroll-end")) f.PreviewScrollEnd();
         Pump(f.Dispatcher, 300);
         Save((FrameworkElement)f.Content, png, 28);
         f.Close();
@@ -205,6 +209,46 @@ public static class DevAids
         sb.AppendLine("Process meters: " + string.Join(", ", mixer.ProcessMeters.Select(m => $"pid {m.Pid} started={m.Started} {m.Error}")));
         sb.AppendLine("Timeline (every 5th sample, 0.1 s):");
         foreach (var line in timeline) sb.AppendLine("  " + line);
+        File.WriteAllText(file, sb.ToString());
+    }
+
+    /// Only on a session the test owns (a silent player): it changes that app's volume for two seconds.
+    static void DuckTest(string key, string file)
+    {
+        var sb = new StringBuilder();
+        using var mixer = new AudioMixer { PreferredDeviceId = AppSettings.Load().DeviceId };
+        var app = mixer.Apps.FirstOrDefault(a => a.Key == key);
+        if (app is null) { File.WriteAllText(file, $"No app '{key}' on {mixer.Device?.Name}. Apps: {string.Join(", ", mixer.Apps.Select(a => a.Key))}"); return; }
+        mixer.DuckOnly = key;
+        var s0 = app.Sessions[0];
+        float before = s0.Volume;
+        var ducker = new Ducker(mixer);
+        ducker.Configure(enabled: false, key: 0, 0.25f);                    // no hook: the key is simulated
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var d = Dispatcher.CurrentDispatcher;
+        var sample = new DispatcherTimer(TimeSpan.FromMilliseconds(1), DispatcherPriority.Send, (_, _) =>
+            sb.AppendLine($"{clock.Elapsed.TotalMilliseconds,7:0} ms  windows {s0.Volume:0.0000}  user {app.Volume:0.0000}  gain {mixer.DuckGain:0.0000}  file {File.Exists(AppPaths.Lowered)}"), d);
+        void RunFor(double ms, string what)
+        {
+            sb.AppendLine($"--- {what} at {clock.Elapsed.TotalMilliseconds:0} ms");
+            var frame = new DispatcherFrame();
+            var stop = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Send, (_, _) => frame.Continue = false, d);
+            stop.Start();
+            Dispatcher.PushFrame(frame);
+            stop.Stop();
+        }
+        sb.AppendLine($"{app.Name} before: {before:0.0000}, level 25 %, down {Ducker.DownSeconds * 1000:0} ms, up {Ducker.UpSeconds * 1000:0} ms");
+        try
+        {
+            sample.Start();
+            ducker.SetHeld(true); RunFor(500, "key down");
+            ducker.SetHeld(false); RunFor(200, "key up");
+            ducker.SetHeld(true); RunFor(300, "key down again halfway up");
+            ducker.SetHeld(false); RunFor(700, "key up");
+            sample.Stop();
+        }
+        finally { ducker.Dispose(); }
+        sb.AppendLine($"after: {s0.Volume:0.0000} (before {before:0.0000}), lowered.json left: {File.Exists(AppPaths.Lowered)}");
         File.WriteAllText(file, sb.ToString());
     }
 

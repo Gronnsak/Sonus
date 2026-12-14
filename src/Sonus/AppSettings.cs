@@ -28,6 +28,11 @@ public sealed record AppSettings
     public List<HiddenApp> HiddenApps { get; init; } = new();
     /// Output device to show; null = follow the Windows default.
     public string? DeviceId { get; init; }
+    /// Push to talk: while DuckKey is held, every app plays at DuckLevel % of its volume (Audio/Ducker).
+    public bool DuckEnabled { get; init; }
+    /// Virtual-key code of the push-to-talk hotkey; 0 = none chosen yet (Settings).
+    public int DuckKey { get; init; }
+    public int DuckLevel { get; init; } = 25;
 
     public bool IsHidden(string key) => HiddenApps.Any(h => h.Key == key);
 

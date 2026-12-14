@@ -119,7 +119,7 @@ public sealed class Flyout : Window
 
         _settings.Changed += () =>
         {
-            if (_tabSettings.IsChecked == true && IsVisible) Dispatcher.BeginInvoke(_settingsPage.Rebuild);
+            if (_tabSettings.IsChecked == true && IsVisible && !_settingsPage.Quiet) Dispatcher.BeginInvoke(_settingsPage.Rebuild);
         };
         _mixer.AppsChanged += () =>
         {
@@ -276,6 +276,9 @@ public sealed class Flyout : Window
 
     /// Developer aids for pictures: sample meter levels; hidden apps shown.
     public void PreviewMeters() => _mixerPage.PreviewMeters();
+    /// Developer aid (--scroll-end): the end of the settings page.
+    public void PreviewScrollEnd() => _settingsScroll.ScrollToEnd();
+
     public void PreviewShowHidden() => _mixerPage.PreviewShowHidden();
 
     // Tool window: no Alt+Tab entry, like the Windows flyouts
