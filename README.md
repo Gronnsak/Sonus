@@ -72,12 +72,15 @@ with Windows, so the mixer is always there when you need it.
 ## Install
 
 1. Download `Sonus-Setup-x.y.z.exe` from [Releases](../../releases) and run it.
-2. Click **Install**. Sonus goes in `%LOCALAPPDATA%\Programs\Sonus`, just for you, so Windows doesn't ask for
-   administrator rights. Browse picks another folder.
-3. Sonus runs on Microsoft's free **.NET 10 Desktop Runtime**. If it isn't on your PC, Setup offers to download and
-   install it for you (about 60 MB; Windows asks for permission, since .NET is shared by the whole PC).
+2. Sonus isn't code-signed, so Windows doesn't recognise it and warns you:
+   - Your browser may say the file isn't commonly downloaded: choose **Keep**.
+   - Windows may say **Windows protected your PC**: click **More info**, then **Run anyway**.
 
-Sonus isn't code-signed yet, so Windows may say it protected your PC: click **More info**, then **Run anyway**.
+   All of Sonus's code is in this repository, so you can read it or build it yourself first.
+3. Click **Install**. Sonus goes in `%LOCALAPPDATA%\Programs\Sonus`, just for you, so Windows doesn't ask for
+   administrator rights. Browse picks another folder.
+4. Sonus runs on Microsoft's free **.NET 10 Desktop Runtime**. If it isn't on your PC, Setup offers to download and
+   install it for you (about 60 MB; Windows asks for permission, since .NET is shared by the whole PC).
 
 When Setup is done, Sonus starts and its speaker appears in the tray. If Windows tucks it away behind the ^ arrow,
 turn it on under Settings > Personalization > Taskbar > Other system tray icons. Sonus starts with Windows from then
