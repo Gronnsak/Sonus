@@ -23,7 +23,10 @@ with apps to exclude) and theme, start with Windows (on by default). Default loo
   (S-curve in dB: down 150 ms, back up 500 ms), master volume and sliders untouched. Off by default, no key until one
   is chosen. Apps checked under Exclude apps (`DuckExclude`) keep their volume; changed while lowered, they follow at
   once (`AudioMixer.SetDuckExcluded`). KeyWatch is a WH_KEYBOARD_LL hook on its own thread: sees key-down and key-up
-  without taking the key (the push-to-talk program's own RegisterHotKey keeps working). `lowered.json` in the data
+  without taking the key (the push-to-talk program's own RegisterHotKey keeps working). Windows drops such a hook
+  silently when it keeps a keystroke waiting too long, so KeyWatch compiles its callback first, runs at high priority
+  and watches the hook with raw input: keystrokes reach raw input after the hooks, so one a second newer than the last
+  the hook saw puts the hook back (logged "fade: Windows had dropped the keyboard hook: put back"). `lowered.json` in the data
   folder holds the volumes to put back while lowered; the next start puts them back if Sonus was stopped in the middle
   (Windows remembers an app's volume).
 - Themes: `Ui/Themes.cs` (Sonus = default, Graphite, Midnight, Paper; ten accents; Windows 11 light/dark),
@@ -95,6 +98,11 @@ with apps to exclude) and theme, start with Windows (on by default). Default loo
   back exactly what was set (the "changed elsewhere meanwhile" check has 0.02 slack anyway). The first 20 presses of
   a run are logged ("fade: <key> down / up after x s"). Excluded (same test): stays at 1.0000 while the
   gain is 0.25; taken in while held it drops to 0.25 at once, excluded again it is back at 1.0000 at once.
+- **A start with Windows lost the Fade key for a whole day** (2026-12-15: no press logged after the autostart,
+  none failed to hook): Windows had most likely dropped the hook (it does that silently to a hook that keeps a
+  keystroke waiting, here probably the first keystroke's compiling while Windows was starting). Raw input can't
+  replace the hook: **a key another program holds with RegisterHotKey reaches raw input only as its key-up** (test
+  2026-12-15: F23 held as a hotkey, down 0 / up 1), but that key-up is enough to notice a dropped hook (`--key-test`).
 - **GetAsyncKeyState reports a key as up while it is held when another program has it as a hotkey** (2026-12-14: a
   check with it let the sound back up 0.7 s into every press), so only the hook's key-up counts; a missed key-up ends
   at the next press of the key, or after 5 minutes (`Ducker.MaxHoldSeconds`).
@@ -121,7 +129,9 @@ while open) `[--demo] [--scale n] [--transparent]`, `--render-docs <dir>` (the R
 every sample: device, MeterGain, each session's peak, volume and its process's own peak; read-only; replay it offline to
 tune; `--dump` and `--sessions` run the process meters as the open flyout does), `--meter-test <key> <file>` (changes
 that app's volume for 3 s: only on a session the test owns), `--duck-test <key> <file>` (Fade on that app only,
-key simulated, volume timeline, then the same with the app excluded: only on a session the test owns), `--open` (start with the flyout open).
+key simulated, volume timeline, then the same with the app excluded: only on a session the test owns), `--key-test <file>`
+(Fade's key watch losing its hook: F23, held as a hotkey by the test so nothing else gets it, pressed before and after
+the hook is dropped), `--open` (start with the flyout open).
 
 ## Running
 `tools\Install-Sonus.ps1` publishes and updates `dist\` (it stops the running copy); start `dist\Sonus.exe` (it turns on

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -25,6 +26,9 @@ namespace Sonus;
 ///   --duck-test <key> <file>                      Fade on one app only, with the key simulated: its volume
 ///                                                 over time (down, up, down again halfway up, then excluded:
 ///                                                 stays, taken in and out while held), then restored
+///   --key-test <file>                             Fade's key watch when Windows drops its hook: F23, held as a
+///                                                 hotkey by the test (nothing else gets it), pressed with the hook,
+///                                                 right after it is dropped, and after it is put back
 public static class DevAids
 {
     public static bool Run(Application app, string[] args)
@@ -43,6 +47,7 @@ public static class DevAids
         if (Arg("--sessions") is { } sessionsFile) { Sessions(sessionsFile, double.TryParse(Arg("--sessions", 2), out double ss) ? ss : 4); return true; }
         if (Arg("--meter-test") is { } key && Arg("--meter-test", 2) is { } testFile) { MeterTest(key, testFile); return true; }
         if (Arg("--duck-test") is { } duckKey && Arg("--duck-test", 2) is { } duckFile) { DuckTest(duckKey, duckFile); return true; }
+        if (Arg("--key-test") is { } keyFile) { KeyTest(keyFile); return true; }
         return false;
     }
 
@@ -319,6 +324,67 @@ public static class DevAids
         File.WriteAllText(file, sb.ToString());
     }
 
+    /// Fade's key watch when Windows drops its hook, with the key held as a hotkey by another thread (as a dictation
+    /// program holds its key). F23: the test holds it as a hotkey first, so no program gets the presses it sends;
+    /// nothing is sent if F23 is taken. Raw input only sees the key-up of such a key, which is enough to notice.
+    static void KeyTest(string file)
+    {
+        const int F23 = 0x86;
+        var sb = new StringBuilder();
+        var d = Dispatcher.CurrentDispatcher;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var held = new ManualResetEventSlim();
+        bool hotkey = false;
+        uint holderThread = 0;
+        var holder = new Thread(() =>
+        {
+            holderThread = KeyTestNative.GetCurrentThreadId();
+            hotkey = KeyTestNative.RegisterHotKey(IntPtr.Zero, 1, 0x4000, F23);          // MOD_NOREPEAT
+            held.Set();
+            if (!hotkey) return;
+            while (KeyTestNative.GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+            KeyTestNative.UnregisterHotKey(IntPtr.Zero, 1);
+        }) { IsBackground = true };
+        holder.Start();
+        held.Wait(2000);
+        if (!hotkey) { File.WriteAllText(file, "F23 is another program's hotkey: nothing sent"); return; }
+
+        void Wait(double ms)
+        {
+            var frame = new DispatcherFrame();
+            var stop = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Send, (_, _) => frame.Continue = false, d);
+            stop.Start();
+            Dispatcher.PushFrame(frame);
+            stop.Stop();
+        }
+        var watch = new Input.KeyWatch(F23, d);
+        watch.KeyChanged += down => sb.AppendLine($"{clock.ElapsedMilliseconds,6} ms  {(down ? "down" : "up")}");
+        void Press(string what)
+        {
+            sb.AppendLine($"--- {what} at {clock.ElapsedMilliseconds} ms, hook put back {watch.Rehooks} times so far");
+            KeyTestNative.Press(F23);
+            Wait(300);
+        }
+        try
+        {
+            Wait(1500);
+            Press("press 1, with the hook: down, up");
+            Wait(1500);                                      // more than a second after the last key the hook saw
+            watch.DropHook();
+            Wait(100);
+            Press("press 2, hook dropped: nothing (the hotkey takes the key-down from raw input; its key-up puts the hook back)");
+            Press("press 3: down, up");
+            sb.AppendLine($"hook put back {watch.Rehooks} times");
+        }
+        finally
+        {
+            watch.Dispose();
+            KeyTestNative.PostThreadMessage(holderThread, 0x12, IntPtr.Zero, IntPtr.Zero);  // WM_QUIT
+            holder.Join(1000);
+        }
+        File.WriteAllText(file, sb.ToString());
+    }
+
     static void MeterTest(string key, string file)
     {
         var sb = new StringBuilder();
@@ -345,4 +411,34 @@ public static class DevAids
         sb.AppendLine($"restored to {original * 100:0} %");
         File.WriteAllText(file, sb.ToString());
     }
+}
+
+/// For --key-test: a hotkey and key presses sent as if typed.
+static class KeyTestNative
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Msg { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyInput { public ushort Vk, Scan; public uint Flags, Time; public IntPtr Extra; }
+
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    struct Input { [FieldOffset(0)] public uint Type; [FieldOffset(8)] public KeyInput Key; }
+
+    /// Down and up.
+    public static void Press(int vk)
+    {
+        var keys = new Input[2];
+        keys[0].Type = keys[1].Type = 1;                     // INPUT_KEYBOARD
+        keys[0].Key.Vk = keys[1].Key.Vk = (ushort)vk;
+        keys[1].Key.Flags = 2;                               // KEYEVENTF_KEYUP
+        SendInput(2, keys, Marshal.SizeOf<Input>());
+    }
+
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+    [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+    [DllImport("user32.dll")] public static extern int GetMessage(out Msg msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
 }
