@@ -87,10 +87,6 @@ To update, run the new version's Setup: it closes Sonus, updates it and keeps yo
 Settings > Apps > Installed apps > Sonus. Your settings stay in `%APPDATA%\Sonus`; delete that folder to remove them
 too.
 
-Rather not install? `Sonus-x.y.z.zip` holds the same files: unzip the `Sonus` folder where it should stay and run
-`Sonus.exe`, after installing the
-[.NET 10 Desktop Runtime](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe) if you don't have it.
-
 ## Build from source
 
 With the .NET 10 SDK:
@@ -100,5 +96,4 @@ dotnet build Sonus.slnx
 ```
 
 `tools\Install-Sonus.ps1` publishes a portable copy to `dist\`, and `tools\Make-Release.ps1 -Version x.y.z` builds the
-installer and the zip for a release (the installer needs [Inno Setup 7](https://jrsoftware.org/isinfo.php)). Made for
-Windows 11.
+installer for a release (it needs [Inno Setup 7](https://jrsoftware.org/isinfo.php)). Made for Windows 11.

@@ -52,9 +52,9 @@ with apps to exclude) and theme, start with Windows (on by default). Default loo
 - `tools/Install-Sonus.ps1`: publish to `dist\` (portable: data in `dist\data`: settings.json, icon cache, log.txt),
   stopping a running copy first.
 - `tools/Make-AppIcon.ps1`: draws `Assets/Sonus.ico` (green tile, dark speaker glyph).
-- `tools/Make-Release.ps1 -Version x.y.z`: `release\Sonus-Setup-x.y.z.exe` and `release\Sonus-x.y.z.zip` for a
-  GitHub release, built apart from `dist\` (its data folder is personal); not portable (data in `%APPDATA%\Sonus`).
-  Stops if a file holds the Windows user name or the build folder: without `PathMap` and `EnableSourceLink=false` in
+- `tools/Make-Release.ps1 -Version x.y.z`: `release\Sonus-Setup-x.y.z.exe`, the only file of a GitHub release (no
+  zip: the installer lets one pick the folder), built apart from `dist\` (its data folder is personal); not portable
+  (data in `%APPDATA%\Sonus`). Stops if a file holds the Windows user name or the build folder: without `PathMap` and `EnableSourceLink=false` in
   the csproj, the dll and pdb carry the build folder (2026-12-14). Needs Inno Setup 7 (winget
   `JRSoftware.InnoSetup.7`; found per user in `%LOCALAPPDATA%\Programs` or in Program Files).
 - `installer/Sonus.iss` (Inno Setup 7): installs per user in `%LOCALAPPDATA%\Programs\Sonus`, no admin. Fresh: the

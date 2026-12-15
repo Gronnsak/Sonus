@@ -1,7 +1,7 @@
 # Builds a GitHub release in release\:
 #   Sonus-Setup-<version>.exe  the installer (installer\Sonus.iss, Inno Setup 7): installs for the current user in
 #                              %LOCALAPPDATA%\Programs\Sonus and gets the .NET Desktop Runtime when it is missing
-#   Sonus-<version>.zip        a Sonus folder with Sonus.exe and its files, for those who'd rather unzip
+#   Sonus\                     the files it installs
 # Built apart from dist\ (whose data folder holds settings, log and icon cache). Not portable: the app keeps its data
 # in %APPDATA%\Sonus; an empty file named "portable" next to Sonus.exe keeps it in a data folder there instead.
 # Stops if any file holds the Windows user name or the folder it was built in.
@@ -18,7 +18,6 @@ $repo = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $repo 'release'
 $stage = Join-Path $out 'Sonus'
 $pictures = Join-Path $out 'installer'
-$zip = Join-Path $out "Sonus-$Version.zip"
 $setup = Join-Path $out "Sonus-Setup-$Version.exe"
 
 # Inno Setup's compiler: installed for this user (winget, as above) or for everyone, or on PATH
@@ -28,7 +27,7 @@ $iscc = @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Wher
 if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
 if (-not $iscc) { throw 'Inno Setup 7 builds the installer: winget install --id JRSoftware.InnoSetup.7' }
 
-foreach ($old in @($stage, $pictures, $zip, $setup)) { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
+foreach ($old in @($stage, $pictures, $setup)) { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
 
 Write-Host "Publishing Sonus $Version ..."
 dotnet publish (Join-Path $repo 'src\Sonus') -c Release -o $stage -p:Version=$Version --nologo -v q
@@ -48,8 +47,6 @@ function Assert-NothingPersonal([IO.FileInfo]$file) {
     }
 }
 Get-ChildItem $stage -File -Recurse | ForEach-Object { Assert-NothingPersonal $_ }
-
-Compress-Archive -Path $stage -DestinationPath $zip
 
 # The installer's pictures, from the app icon's 256 px image: the small one in the top right corner and the large one
 # on the last page (164:314, the icon in the middle), at the sizes Inno Setup asks for at 100-250 % scale
@@ -89,5 +86,5 @@ if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
 Assert-NothingPersonal (Get-Item $setup)
 
 $kb = { param($f) [math]::Round((Get-Item $f).Length / 1KB) }
-Write-Host "Ready: $setup ($(& $kb $setup) KB) and $zip ($(& $kb $zip) KB)."
+Write-Host "Ready: $setup ($(& $kb $setup) KB)."
 Write-Host 'Checked: no file holds the user name or the build folder.'
