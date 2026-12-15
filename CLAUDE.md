@@ -52,10 +52,23 @@ with apps to exclude) and theme, start with Windows (on by default). Default loo
 - `tools/Install-Sonus.ps1`: publish to `dist\` (portable: data in `dist\data`: settings.json, icon cache, log.txt),
   stopping a running copy first.
 - `tools/Make-AppIcon.ps1`: draws `Assets/Sonus.ico` (green tile, dark speaker glyph).
-- `tools/Make-Release.ps1 -Version x.y.z`: `release\Sonus-x.y.z.zip` for a GitHub release, built apart from `dist\`
-  (its data folder is personal); not portable (data in `%APPDATA%\Sonus`). Stops if a file holds the Windows user
-  name or the build folder: without `PathMap` and `EnableSourceLink=false` in the csproj, the dll and pdb carry the
-  build folder (2026-12-14). Needs the .NET 10 Desktop Runtime on the PC it runs on.
+- `tools/Make-Release.ps1 -Version x.y.z`: `release\Sonus-Setup-x.y.z.exe` and `release\Sonus-x.y.z.zip` for a
+  GitHub release, built apart from `dist\` (its data folder is personal); not portable (data in `%APPDATA%\Sonus`).
+  Stops if a file holds the Windows user name or the build folder: without `PathMap` and `EnableSourceLink=false` in
+  the csproj, the dll and pdb carry the build folder (2026-12-14). Needs Inno Setup 7 (winget
+  `JRSoftware.InnoSetup.7`; found per user in `%LOCALAPPDATA%\Programs` or in Program Files).
+- `installer/Sonus.iss` (Inno Setup 7): installs per user in `%LOCALAPPDATA%\Programs\Sonus`, no admin. Fresh: the
+  folder page installs; an update skips it (Ready page). If no `Microsoft.WindowsDesktop.App\10.*` is in the x64 .NET
+  folder (registered `InstallLocation`, HKLM 32-bit view), Install offers "Install .NET for me": downloads
+  `aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe`, runs it only if Authenticode-signed by Microsoft (an
+  unknown aka.ms link lands on a Bing page), `/install /passive /norestart` (asInvoker: it asks UAC itself), then
+  checks again. Closes a running Sonus through `Local\Sonus.Exit` (App.xaml.cs), taskkill after 5 s; points an
+  existing Start with Windows value at the installed copy; uninstall removes that value if it points there. Paths are
+  relative, and Setup is byte-identical built from two folders (no build path inside). Inno 7 quirks: a `[Code]` line
+  starting with `[` is read as a section; dark mode ignores `WizardImageFile` without `...DynamicDark`; task dialogs
+  are its own `TTaskDialogForm` with `TNewButton` children; a command-link note is split at `#10` (`#13#10` adds a
+  blank line). `tools/Test-Installer.ps1`: silent install, update with a stand-in Sonus, uninstall, with InstallerTest
+  names (own AppId, mutex, event, Run value), so a test never touches a real Sonus.
 
 ## Facts measured during development
 - Some USB headsets report form factor 1 = speakers, and Windows' sound settings then show them with a speaker icon

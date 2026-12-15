@@ -9,10 +9,15 @@ public partial class App : Application
 {
     const string MutexName = @"Local\Sonus.SingleInstance";
     const string ShowEventName = @"Local\Sonus.Show";
+    /// Set by the installer and uninstaller (installer\Sonus.iss) before they replace or remove the files: Sonus exits
+    /// as from its tray menu, so the volumes Fade lowered go back and the tray icon goes away.
+    const string ExitEventName = @"Local\Sonus.Exit";
 
     Mutex? _singleInstance;
     EventWaitHandle? _showEvent;
     RegisteredWaitHandle? _showWait;
+    EventWaitHandle? _exitEvent;
+    RegisteredWaitHandle? _exitWait;
     AudioMixer? _mixer;
     TrayController? _tray;
 
@@ -64,6 +69,12 @@ public partial class App : Application
         _tray.Start();
         _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent,
             (_, _) => Dispatcher.BeginInvoke(() => _tray?.ShowFlyout()), null, Timeout.Infinite, executeOnlyOnce: false);
+        _exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
+        _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitEvent, (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            Log.Write("exit: asked by the installer");
+            Shutdown();
+        }), null, Timeout.Infinite, executeOnlyOnce: true);
 
         if (e.Args.Contains("--open"))
             Dispatcher.BeginInvoke(() => _tray.ShowFlyout(), DispatcherPriority.ApplicationIdle);
@@ -72,9 +83,11 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _showWait?.Unregister(null);
+        _exitWait?.Unregister(null);
         _tray?.Dispose();
         _mixer?.Dispose();
         _showEvent?.Dispose();
+        _exitEvent?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
     }

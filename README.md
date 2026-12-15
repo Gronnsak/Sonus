@@ -71,18 +71,25 @@ with Windows, so the mixer is always there when you need it.
 
 ## Install
 
-1. Install the **.NET 10 Desktop Runtime** if you don't have it yet:
-   [download for Windows x64](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe). If it's missing,
-   Windows says so when you start Sonus.
-2. Download `Sonus-x.y.z.zip` from [Releases](../../releases) and unzip the `Sonus` folder to where it should stay.
-3. Run `Sonus.exe`. Its speaker appears in the tray. If Windows tucks it away behind the ^ arrow, turn it on under
-   Settings > Personalization > Taskbar > Other system tray icons.
+1. Download `Sonus-Setup-x.y.z.exe` from [Releases](../../releases) and run it.
+2. Click **Install**. Sonus goes in `%LOCALAPPDATA%\Programs\Sonus`, just for you, so Windows doesn't ask for
+   administrator rights. Browse picks another folder.
+3. Sonus runs on Microsoft's free **.NET 10 Desktop Runtime**. If it isn't on your PC, Setup offers to download and
+   install it for you (about 60 MB; Windows asks for permission, since .NET is shared by the whole PC).
 
-Sonus starts with Windows from then on. Turn that off in the tray menu or in Settings. Your settings are kept in
-`%APPDATA%\Sonus`.
+Sonus isn't code-signed yet, so Windows may say it protected your PC: click **More info**, then **Run anyway**.
 
-To uninstall: turn off Start with Windows, choose Exit in the tray menu, then delete the `Sonus` folder and
-`%APPDATA%\Sonus`.
+When Setup is done, Sonus starts and its speaker appears in the tray. If Windows tucks it away behind the ^ arrow,
+turn it on under Settings > Personalization > Taskbar > Other system tray icons. Sonus starts with Windows from then
+on. Turn that off in the tray menu or in Settings.
+
+To update, run the new version's Setup: it closes Sonus, updates it and keeps your settings. To uninstall, go to
+Settings > Apps > Installed apps > Sonus. Your settings stay in `%APPDATA%\Sonus`; delete that folder to remove them
+too.
+
+Rather not install? `Sonus-x.y.z.zip` holds the same files: unzip the `Sonus` folder where it should stay and run
+`Sonus.exe`, after installing the
+[.NET 10 Desktop Runtime](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe) if you don't have it.
 
 ## Build from source
 
@@ -93,4 +100,5 @@ dotnet build Sonus.slnx
 ```
 
 `tools\Install-Sonus.ps1` publishes a portable copy to `dist\`, and `tools\Make-Release.ps1 -Version x.y.z` builds the
-zip for a release. Made for Windows 11.
+installer and the zip for a release (the installer needs [Inno Setup 7](https://jrsoftware.org/isinfo.php)). Made for
+Windows 11.
